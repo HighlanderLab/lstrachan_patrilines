@@ -18,11 +18,7 @@ conda activate AlphaAssign_SIMplyBee
 
 
 # Run the program
-Rscript /home/jo319kis/Projects/Honeybee_patriline_paper/ScriptsApril26/3_RunBeagle_simData.R _REP_ "/home/jo319kis/Projects/Honeybee_patriline_paper" "/home/jo319kis/bin"
+Rscript /home/jo319kis/Projects/Honeybee_patriline_paper/ScriptsApril26/3_RunBeagle_simData.R _REP_ "/home/jo319kis/Projects/Honeybee_patriline_paper" "/home/jo319kis/bin" FALSE
 
-Rscript /home/jo319kis/Projects/Honeybee_patriline_paper/ScriptsApril26/4_Converting_PhasedVCF_simData.R _REP_ "/home/jo319kis/Projects/Honeybee_patriline_paper" "/home/jo319kis/bin"
 
-Rscript /home/jo319kis/Projects/Honeybee_patriline_paper/ScriptsApril26/5_Haplotype_ParentAssignments_simData.R _REP_ "/home/jo319kis/Projects/Honeybee_patriline_paper" "/home/jo319kis/bin"
-
-Rscript /home/jo319kis/Projects/Honeybee_patriline_paper/ScriptsApril26/6_Checking_Gametic_MendelianSampling_Values_simData.R _REP_ "/home/jo319kis/Projects/Honeybee_patriline_paper" "/home/jo319kis/bin"
 

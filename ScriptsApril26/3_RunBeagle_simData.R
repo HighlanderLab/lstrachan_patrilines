@@ -14,6 +14,8 @@ args = commandArgs(trailingOnly=TRUE)
 Rep = args[1]
 workingDir = args[2]
 softwareDir = args[3]
+# Optional 4th argument: FALSE = do not re-phase NoGE (keeps the existing NoGE Beagle output). Default TRUE.
+runNoGE = if (length(args) >= 4) as.logical(args[4]) else TRUE
 pathToPlink <- softwareDir
 pathToBeagle <- softwareDir
 
@@ -23,36 +25,7 @@ repDir = paste0(workingDir, "/SimRep", Rep, "/")
 setwd(repDir)
 
 
-# Function to convert allele codes
-convert_alleles <- function(allele) {
-  if (allele == "1") {
-    return("A")
-  } else if (allele == "2") {
-    return("C")
-  } else if (allele == "9"){
-    return("0")
-    
-  } else {
-    return(allele)
-} }
-
-
-
-convert_ped_genotypes <- function(ped_data, GE = NULL) {
-  # Applying the conversion function to each allele in the genotype columns
-  genotype_data <- ped_data[, 7:ncol(ped_data)]
-
-  # Convert each allele using the sapply function
-  corrected_genotype_data <- apply(genotype_data, 2, function(column) sapply(column, convert_alleles))
-
-  
-  # Replace the original genotype data with the converted data
-  ped_data[, 7:ncol(ped_data)] <- corrected_genotype_data
-  
-  return(ped_data)
-}
-
-
+source(paste0(workingDir, "/ScriptsApril26/3_RunBeagle_functions.R"))
 
 dir.create("Outputs/Beagle_phasing", showWarnings = FALSE)
 
@@ -88,18 +61,23 @@ setwd(repDir)
 for (n in nSNP_array){
   for (i in 1:16) {
 
-    system("awk  '{print \"1_\"$1,\"1_\"$1,\"1_\"$2,\"1_\"$3}' Data/SimData_Pedigree_Full_Maternal.txt > Data/SimData_Pedigree_Full_Maternal_Beagle.txt")
-    system(paste0("sed -i 's/1_0/0/g' Data/SimData_Pedigree_Full_Maternal_Beagle.txt"))
+    write_beagle_ped(pedigree_file = paste0("Data/SimData_Pedigree_Full_Maternal_NoGE_SNP", n, ".txt"),
+                     vcf_file      = paste0("Data/Sim_NoGE/SNP_", n, "_NoGE_QC_ACformat.vcf"),
+                     out_file      = paste0("Data/SimData_Pedigree_Full_Maternal_NoGE_SNP", n, "_Beagle.txt"))
+    write_beagle_ped(pedigree_file = paste0("Data/SimData_Pedigree_Full_Maternal_WithGE_SNP", n, ".txt"),
+                     vcf_file      = paste0("Data/Sim_WithGE/SNP_", n, "_WithGE_QC_ACformat.vcf"),
+                     out_file      = paste0("Data/SimData_Pedigree_Full_Maternal_WithGE_SNP", n, "_Beagle.txt"))
+
     beagle_cmd_noGE <- paste0(
-      "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=Data/Sim_NoGE/SNP_", n, "_NoGE_QC_ACformat.vcf ped=Data/SimData_Pedigree_Full_Maternal_Beagle.txt out=Outputs/Beagle_phasing/SNP_", n, "_NoGE_PHASED_matPedigree_chr", 
+      "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=Data/Sim_NoGE/SNP_", n, "_NoGE_QC_ACformat.vcf ped=Data/SimData_Pedigree_Full_Maternal_NoGE_SNP", n, "_Beagle.txt out=Outputs/Beagle_phasing/SNP_", n, "_NoGE_PHASED_matPedigree_chr", 
       i, " phase-its=20 impute-its=20 burnin-its=20 chrom=", i
     )
     #window=200 overlap=50 
-    system(beagle_cmd_noGE)
+    if (runNoGE) system(beagle_cmd_noGE)
 
     
     beagle_cmd_withGE <- paste0(
-      "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=Data/Sim_WithGE/SNP_", n, "_WithGE_QC_ACformat.vcf ped=Data/SimData_Pedigree_Full_Maternal_Beagle.txt out=Outputs/Beagle_phasing/SNP_", n, "_WithGE_PHASED_matPedigree_chr", 
+      "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=Data/Sim_WithGE/SNP_", n, "_WithGE_QC_ACformat.vcf ped=Data/SimData_Pedigree_Full_Maternal_WithGE_SNP", n, "_Beagle.txt out=Outputs/Beagle_phasing/SNP_", n, "_WithGE_PHASED_matPedigree_chr", 
       i, " phase-its=20 impute-its=20 burnin-its=20 chrom=", i
     )
     #window=200 overlap=50 
@@ -113,19 +91,22 @@ for (n in nSNP_array){
   for (i in 1:16) {
     snp_size = c("4" = "2k", "5" = "50k")
 
-    system(paste0("awk   '{print \"1_\"$1,\"1_\"$1,\"1_\"$2,\"1_\"$3}' Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_NoGE.txt > Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_NoGE_Beagle.txt"))
-    system(paste0("sed -i 's/1_0/0/g' Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_NoGE_Beagle.txt"))
+    write_beagle_ped(pedigree_file = paste0("Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_NoGE.txt"),
+                     vcf_file      = paste0("Data/Sim_NoGE/SNP_", n, "_NoGE_QC_ACformat.vcf"),
+                     out_file      = paste0("Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_NoGE_Beagle.txt"))
+
 
     beagle_cmd_noGE <- paste0(
       "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=Data/Sim_NoGE/SNP_", n, "_NoGE_QC_ACformat.vcf ped=Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_NoGE_Beagle.txt out=Outputs/Beagle_phasing/SNP_", n, "_NoGE_PHASED_recPedigree_chr", 
       i, " phase-its=20 impute-its=20 burnin-its=20 chrom=", i
     )
-    system(beagle_cmd_noGE)
+    if (runNoGE) system(beagle_cmd_noGE)
 
 
 
-    system(paste0("awk   '{print \"1_\"$1,\"1_\"$1,\"1_\"$2,\"1_\"$3}' Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_WithGE.txt > Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_WithGE_Beagle.txt"))
-    system(paste0("sed -i 's/1_0/0/g' Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_WithGE_Beagle.txt"))
+    write_beagle_ped(pedigree_file = paste0("Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_WithGE.txt"),
+                     vcf_file      = paste0("Data/Sim_WithGE/SNP_", n, "_WithGE_QC_ACformat.vcf"),
+                     out_file      = paste0("Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_WithGE_Beagle.txt"))
 
     beagle_cmd_withGE <- paste0(
       "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=Data/Sim_WithGE/SNP_", n, "_WithGE_QC_ACformat.vcf ped=Outputs/AlphaAssign/Alpha_pedigree_", snp_size[as.character(n)], "_WithGE_Beagle.txt out=Outputs/Beagle_phasing/SNP_", n, "_WithGE_PHASED_recPedigree_chr", 
@@ -142,6 +123,10 @@ setwd("Outputs/Beagle_phasing")
 vcf_files <- list.files(pattern = "SNP_.*\\GE_PHASED_.*\\chr.*\\.vcf\\.gz$")
 for (f in vcf_files) {
  base <- sub("\\.vcf\\.gz$", "", f)
+ # Beagle and PLINK write <base>.log: keep Beagle's log before PLINK overwrites it
+ log <- paste0(base, ".log")
+ if (file.exists(log) && !grepl("PLINK", readLines(log, n = 1)))
+   file.copy(log, paste0(base, ".beagle.log"), overwrite = TRUE)
  plink_cmd <- paste0(pathToPlink, "/plink --vcf ", f, " --recode --double-id --allow-extra-chr --out ", base)
  system(plink_cmd)
 }##
