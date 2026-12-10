@@ -1,0 +1,17 @@
+251a252,261
+> # Power mean (mean(x^p))^(1/p), computed on the log scale. The direct formula overflows
+> # to Inf once x^p > ~1e308 (with p = mean run length, any run longer than ~144 markers),
+> # so scores of different haplotype-parent pairs became tied at Inf.
+> power_mean <- function(x, p) {
+>   if (length(x) == 0) return(NaN)  # same as the direct formula for an empty vector
+>   lx <- p * log(x)
+>   m <- max(lx)
+>   exp((m + log(sum(exp(lx - m))) - log(length(x))) / p)
+> }
+> 
+323,324c333,334
+<     false_score <- (sum(false_runs^p) / length(false_runs))^(1/p)  # High =  more mismatches & less likely to be parent
+<     true_score <- (sum(true_runs^p) / length(true_runs))^(1/p)  # High = longer runs of matches & more likely to be parent
+---
+>     false_score <- power_mean(false_runs, p)  # false_runs = runs of compatible markers: high = longer compatible runs, more likely to be this parent
+>     true_score <- power_mean(true_runs, p)  # true_runs = runs of incompatible markers

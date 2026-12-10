@@ -88,9 +88,9 @@ java -jar beagle.4.0.jar gl=out.vcf.gz ped=... out=... chrom=1 ...
 ## 4. Accuracy scoring implemented (no re-phasing)
 
 - New scripts:
-  - `ScriptsApril26/5b_Phasing_Accuracy_functions.R`
-  - `ScriptsApril26/5b_Phasing_Accuracy_simData.R <Rep> <workingDir>`: writes `Pipeline/5b_Phasing_Accuracy.RData`
-  - `ScriptsApril26/8_Summarise_Phasing_Accuracy_simData.R <workingDir> [nRep]`: writes `Outputs_PhasingAccuracy/`
+  - `Scripts/5b_Phasing_Accuracy_functions.R`
+  - `Scripts/5b_Phasing_Accuracy_simData.R <Rep> <workingDir>`: writes `Pipeline/5b_Phasing_Accuracy.RData`
+  - `Scripts/8_Summarise_Phasing_Accuracy_simData.R <workingDir> [nRep]`: writes `Outputs_PhasingAccuracy/`
 - Phase metrics are computed only at sites that are truly heterozygous and genotyped correctly: SER, point flips vs long switches, parent-of-origin accuracy after flipping, chromosome classes. Imputation is scored as imputed vs true genotype at the input-missing sites (concordance, r²), plus how many observed calls Beagle changed or corrected.
 - Controls pass: truth vs truth gives SER 0; one inserted switch gives exactly 1 switch; `Route1_SimTrue` gives 100% parent-of-origin.
 
@@ -121,12 +121,293 @@ java -jar beagle.4.0.jar gl=out.vcf.gz ped=... out=... chrom=1 ...
 - How: every observed call is assigned to one of 10 folds, balanced within each individual. For each fold, mask it, re-run Beagle 4.0 exactly as in step 3 (same options, per chromosome) and compare the imputed genotype with the hidden call. After 10 folds every observed call has been imputed once.
 - The masks depend only on Rep × GE × array (and the seed), so matPed, recPed and noPed are scored on identical cells (paired comparison). `noPed` is the baseline.
 - Scripts:
-  - `ScriptsApril26/3b_Imputation_CV_functions.R`
-  - `ScriptsApril26/3b_Imputation_CV_simData.R <Rep> <workingDir> <softwareDir> <GE> <Array> <Ped> [nFolds seed nthreads keepTmp]`
-  - `ScriptsApril26/3b_Imputation_CV_realData.R <workingDir> <softwareDir> <Ped> [nFolds seed nthreads keepTmp]`
-  - `ScriptsApril26/8_Summarise_Imputation_CV.R <workingDir> [nRep]` writes to `Outputs_ImputationCV/`
+  - `Scripts/3b_Imputation_CV_functions.R`
+  - `Scripts/3b_Imputation_CV_simData.R <Rep> <workingDir> <softwareDir> <GE> <Array> <Ped> [nFolds seed nthreads keepTmp]`
+  - `Scripts/3b_Imputation_CV_realData.R <workingDir> <softwareDir> <Ped> [nFolds seed nthreads keepTmp]`
+  - `Scripts/8_Summarise_Imputation_CV.R <workingDir> [nRep]` writes to `Outputs_ImputationCV/`
   - sbatch: `3b_Imputation_CV_simData_sbatch(_loop).sh` (120 jobs), `3b_Imputation_CV_realData_sbatch(_loop).sh` (3 jobs)
 - Metrics: concordance (overall, het, hom minor/major), genotype and dosage r², by MAF class and role, Beagle DR2 vs empirical r² per marker. Simulation only: concordance with the truth, and for WithGE input errors, how often the imputed genotype equals the truth.
 - Jobs can be resumed: each finished fold is saved as `tmp_<cond>/fold<k>.rds`. Beagle logs are kept in `Outputs/ImputationCV/logs/<cond>/`.
 - Tested locally with a stand-in for Beagle (no Beagle jar on this machine): masking, matching, truth coding (NoGE input = truth at all 312,984 calls) and the summary script. **Not yet run with real Beagle.**
 - **Bug A also affects the real data:** the VCF samples are `AMEL_<id>`, but `Real_Data_pedigree_Beagle.csv` has `"<id>"` (with quotes) and `Alpha_pedigree_Real_Beagle.txt` has `<id>`, so the real data was phased without a pedigree. `3_RunBeagle_realData.R` is not fixed yet. The CV writes its own pedigree files with `write_beagle_ped(drop_missing = TRUE)`: it drops 37 (matPed) / 6 (recPed) pedigree individuals that are not in the VCF.
+
+## 6. Bug B fixed (2026-11-18)
+
+- `4_Converting_PhasedVCF_functions.R`: in `Haplotype_using_pedigree()` and `Haplotype_using_pedigree_realData()`, `all_ids <- rownames(Sim_all_haplo)`, so each row is named after the individual it holds (before: pedigree order attached to rows in VCF order).
+- Tested against the raw Beagle output: SimRep1 2k (NoGE/WithGE × matPed/recPed) and Real matPed/recPed, all rows match their own ID, no duplicate names.
+- What was wrong before the fix:
+  - Sim WithGE (all reps): 229–242 of ~248 individuals mislabelled; workers carried a sister's haplotypes (same colony), queens correct.
+  - Sim NoGE recPed: 2–4 DPQs swapped in pairs; workers and queens correct. Affects Route 1 (DPQ used as sire). NoGE matPed (Route 2) was correct.
+  - Real matPed/recPed: 241/243 and 245/247 mislabelled; 200 workers carried a worker from another colony, 7 of 8 queens wrong.
+- Same positional-naming pattern in `7_DeterminingPatrilines_PatFatSis_Route1/2_simData.R` (father haplotypes named with sorted IDs). It was correct in practice (PopMerged is in ID order), but now names come from the rows: `sub("_1$", "_paternal", rownames(father_haplotypes_1))`.
+- To redo: steps 4–8 for all reps and the real data (no re-phasing needed for B). WithGE and the real data also need step 3 again for bug A.
+
+## 7. Bug A fixed for the real data (2026-11-18)
+
+- `3_RunBeagle_realData.R` now writes both Beagle pedigree files with `write_beagle_ped(..., drop_missing = TRUE)` (IDs `AMEL_<id>`, 37 matPed / 6 recPed individuals not in the VCF dropped). The maternal file is now `Data/Real_Data_pedigree_Beagle.txt` (was `.csv`; the old awk also skipped the first data row). Beagle logs are kept as `*.beagle.log` before PLINK overwrites `<base>.log`.
+- Checked with Beagle 4.0 on chr 16 (65 markers, 250 samples):
+  - old maternal file: 250 singles, 0 duos, 0 trios (pedigree ignored)
+  - new matPed: 7 singles, 235 duos
+  - new recPed: 3 singles, 120 duos, 115 trios
+- Real data must be re-run from step 3.
+
+## 8. Full pipeline review (2026-11-18, four parallel reviewers + spot checks)
+
+Working checklist with status and fix order: `2026-11-19_Pipeline_Fix_List.md`.
+
+Affects results:
+- Real step 1 (`1_PreparingData_realData.R:94,124`): PLINK writes Slov_fM.ped in chr/pos-sorted order, then the script overwrites Slov_fM.map in the original order → only 4/3563 markers labelled correctly (verified independently). All real phasing and steps 3–8 run on scrambled marker positions; parentage tools unaffected.
+- Sim maps: bp = site index (1..3200), cM in col 3; Beagle gets no `map=` → treats chromosomes as ~0.003 cM (verified file; effect on phasing not tested). Real uses bp with default 1 cM/Mb.
+- Real QC `--mind 0.1` drops DPC B0003549 → 125/240 real workers have no sire in recPed.
+- Step 7 clustering: PatSis groups never merge (worker can sit in 2 groups; verified in code, `7_..._functions.R:446-451`); PatFatSis groups unmatched workers only in pairs (`:153-174`).
+- Step 6 MS metric (signed mean deviation) cannot distinguish correct vs swapped assignments; step 6 rerun crashes in plotting after saving Route1 only; on-disk values are sums (old code), not means.
+- Real Route1 vs Route2 cluster different worker sets (115 vs 235); Route1 per-worker denominator wrong.
+- SimTrue fat0.9 fails in 8/10 reps and is silently averaged over 2.
+
+Will break or skew the rerun:
+- `5_..._simData.R:208` sets Worker_pedigree$dpc <- 0 then save.image → step 6 Route1 True will fail.
+- 5b loads `5_..._Route1/2.RData` (only SimRep1 has them) → flipped stage scored for Rep1 only.
+- Route1 tie checks: `5_..._functions.R:467` and `:739` duplicate the line above (should be score_2 > score_4); power-mean score overflows to Inf (L^L) → ties → stop().
+- step-8 sbatch calls a non-existent script; Complete_pipeline_sbatch.sh covers steps 0–2 only; step-7 loop has NoGE commented out.
+
+Reproducibility (current sim data fine, re-running from scratch is not):
+- Step 0 line 90 quickHaplo overwrites the realistic founders; local paths at 146–147.
+- `2_AlphaAssign_realData.R:76-77` potential-father list overwritten (current recPed used the correct older file); nOffspring NULL; Real_Alpha_df built from the sim worker count.
+- 2k array not nested in 50k; effective sizes after QC ~1.2k and ~35k (real 1648).
+- Sequoia sim vs real set up differently (DPC sex coding, module); KING sim counts pairs not workers.
+
+Observation: at 2k, Beagle with a pedigree gives higher SER than without (recPed 6.1%, matPed 3.0%, no ped 2.7%); may relate to the missing genetic map — recheck after fixing it.
+
+## 9. Fixes from the review, session 2026-11-19
+
+Tracked in `2026-11-19_Pipeline_Fix_List.md` (see "STOPPED HERE" at the top).
+- Item 1 fixed: `1_PreparingData_realData.R` now renames chromosomes in PLINK's own `Slov_fM.map` (keeps PLINK's chr/pos order) with `stopifnot` checks. Rerunning line 94 locally gave a `.ped` identical to the one on disk; the old map matched its column order for only 4/3563 markers.
+- Item 3 re-diagnosed and fixed: the removed DPC B0003549 does not explain the 125 sireless workers (no worker is genotype-compatible with it). QC now runs `--geno 0.1 --maf 0.01` then `--mind 0.1` (1658 markers, 284 samples; 4 removed instead of 8).
+- New item 3b: 25 workers assigned to B0003552 (+3 to B0003550) are probably false (OH ~4%, AlphaAssign scores 15–~100 vs >250). Decision: keep AlphaAssign's threshold, discuss in the paper.
+- AlphaAssign score (likelihood runtype), worked out from the `.sires` columns: if "sire" is the best hypothesis, score = log-likelihood margin over the runner-up; otherwise score = exp(estSire − best) < 1. Chosen threshold on these data lies between 9.0 and 9.4.
+- Item 13 moved up: must be fixed before rerunning real step 2. New check 16 after that rerun.
+
+
+## 10. Session 2026-11-20: fixes from the review, decisions, findings
+
+Status per item and the resume point: `2026-11-19_Pipeline_Fix_List.md` ("STOPPED HERE (2026-11-20)"). Test scripts: `2026-11-20_test_scripts/`.
+
+Decisions by the user:
+- Item 5 (step 6): report the **mean absolute deviation (MAD)** of the assigned haplotype from the parent average (in `*_Mendelian`), plus the **opposing rate** = markers where the parent is homozygous and the haplotype has the other allele / parent-homozygous markers (stored as counts). The signed mean is no longer computed.
+- Item 4: PatSis and PatFatSis groups merge (single linkage / connected components).
+- Item 15: KING counts workers in sim and real; Sequoia uses the same settings in sim and real (DPCs Sex = 2, Module "par", default Err = 1e-4 = simulated error rate) and the same genotype file as AlphaAssign.
+- Item 14: arrays are not nested (step 1 resamples from step 0's chips by index); keep the data, no rerun, describe arrays as independently sampled.
+- Deferred: item 2 (Beagle genetic map; remind the user) and item 6.
+
+Why the signed mean (old step 6) is uninformative: per marker d = haplotype allele − parent average ∈ {0, ±0.5, ±1}. E[d] = p(father side) − p(mother side) = 0 for a correct and for a swapped haplotype. Rep 1 true haplotypes, swapped: opposing sites are skewed (+3,477 vs −2,778 per worker, allele 1 mostly the rarer allele), but heterozygous sites skew the other way (44% vs 56% carry 1, ≈ −762) and cancel it; signed mean −0.0012 (correct −0.0001), per-worker ranges overlap. MAD = 0.5 × parent-het share + opposing share; its baseline depends on parent heterozygosity / marker set (0.124 all sites vs 0.176 at 50k), hence the opposing rate alongside it.
+
+Findings:
+- Paternal haplotypes in the current step-4/5 outputs (Rep 1 WithGE 50k) match the worker's own true haplotypes only ~0.76 (maternal ~0.82), while true paternal = father haplotype exactly: workers carry a sister's haplotypes = bug B (fixed 2026-11-18, not rerun). This explains the ~10% paternal opposing rate (bimodal: sister's father from same vs other DPC) and step 7 matching 0–4/90 workers to the true father. Recheck after rerunning steps 4–5.
+- Power mean overflow (item 10): 2k never overflows; at 50k 3,827/3,840 (NoGE) and 3,161/3,840 (WithGE) worker×chromosome tests have an Inf score. Log-space version written, not applied (test pending).
+- Step 7 was slow because of pairwise R loops; now matrix products (identical values).
+- SimTrue fat0.9 failed because brother drones of one DPC are >90% similar (multiple fathers matched → stop()); now best match.
+- KING sim summary counted pairs (e.g. 126% "correct" for WithGE SNP1); now workers. Real: 56/238 workers matched, none to more than one DPC.
+- Real Sequoia with the new settings (current, old-QC files): 48/235 workers get a sire, all 48 agree with AlphaAssign, none assigned to B0003552 (supports item 3b).
+- Arrays after QC: 2k 1,177–1,253 (mean 1,215), 50k 34,446–35,670 (mean 35,128); real 1,658. No `set.seed` in sim steps 0–1.
+
+## 11. Real-data imputation CV (step 3b) results, 2026-11-24
+
+- Run on the cluster with the new step-1 QC and `map=` (real map, ~4,954 cM): matPed/recPed results 10:02, noPed 10:11. 253 samples × 1,642 markers, 0.65% missing in the input, 412,727 masked cells (same cells for all three pedigrees). No cells left unimputed.
+- Sim 3b ✅ all 120 jobs (submitted 11-24 10:10, all "Done"). 3b reads the unphased QC VCF and runs Beagle itself, so it does not depend on step-3 output.
+- Concordance, mean over 10 folds (fold SD 0.001–0.002):
+
+  | Ped | conc | het | hom minor | hom major | r² dosage |
+  |---|---|---|---|---|---|
+  | noPed | 0.938 | 0.880 | 0.814 | 0.972 | 0.846 |
+  | matPed | 0.907 | 0.834 | 0.663 | 0.956 | 0.786 |
+  | recPed | 0.848 | 0.739 | 0.460 | 0.924 | 0.666 |
+
+- **The pedigree makes imputation worse**, in every fold (paired differences: matPed − noPed −0.03, recPed − noPed −0.09). The drop is the same for workers assigned to well-supported sires (B0003548: noPed 0.954 → recPed 0.831; B0003551 0.938 → 0.843) and to doubtful B0003552 (0.949 → 0.828), and also hits workers without a sire (0.936 → 0.867) and the queens (0.948 → 0.837). So it is not caused by the doubtful 3b assignments. Errors grow in all directions (≈2.5× more 0↔1 and 1↔2 errors), not a bias towards hets. Beagle read the pedigree as expected (recPed: 4 singles / 119 duos / 118 trios).
+- Accuracy falls with MAF (noPed: 0.99 at MAF ≤ 0.01, 0.88 at 0.3–0.5).
+- Beagle's DR2 is over-optimistic: median per-marker DR2 0.99 (noPed) vs empirical dosage r² 0.81; correlation between them 0.73 (matPed 0.59, recPed 0.54).
+- 4 samples not in the pedigree (B0003746–B0003749) impute poorly under all pedigrees (conc ~0.70, het ~0.40).
+- Open: why the pedigree hurts. Possible causes: how Beagle 4.0 handles parents with many offspring (12 queens, 4 DPCs as parents of all workers) and haplodiploid transmission (DPC queen as "father").
+- **Sim 3b confirms it** (mean over 10 reps; every rep worse with a pedigree):
+
+  | GE | Array | noPed | matPed | recPed |
+  |---|---|---|---|---|
+  | NoGE | 2k | 0.942 | 0.905 | 0.802 |
+  | NoGE | 50k | 0.997 | 0.993 | 0.990 |
+  | WithGE | 2k | 0.942 | 0.903 | 0.797 |
+  | WithGE | 50k | 0.997 | 0.992 | 0.990 |
+
+  - Real (1,642 markers) matches sim 2k (~1,215 markers) closely: noPed 0.938 vs 0.942, matPed 0.907 vs 0.905, recPed 0.848 vs 0.80.
+  - matPed is the TRUE maternal pedigree in the sim and still hurts → this is how Beagle 4.0 uses the pedigree, not wrong assignments.
+  - Hit hardest: queens (parents of many workers) at 2k: noPed 0.99 → matPed 0.81 / recPed 0.82. DPQs drop only under recPed (0.986 → 0.907), i.e. when they are listed as parents.
+  - Concordance with the hidden call ≈ concordance with the truth (WithGE 2k noPed 0.9419 vs 0.9420), so the masked-call CV is a valid proxy for the real data.
+  - Masked WithGE input errors are imputed to the true genotype in 91.6% (2k noPed) / 99.6% (50k noPed) of cases.
+
+## 12. No-pedigree phasing added to the sim pipeline (2026-11-25)
+
+- Why: step 3b showed the pedigree lowers imputation accuracy, but phasing was never run without a pedigree (the earlier "no pedigree" SER numbers in section 4 were WithGE under bug A). To score phasing with vs without the pedigree, a noPed Beagle run is needed.
+- `3_RunBeagle_simData.R`: optional 5th argument `pedTypes` (comma-separated `matPed,recPed,noPed`, default all three). noPed = same Beagle call and `map=`, no `ped=`; output `SNP_<n>_<GE>_PHASED_noPedigree_chr<i>`. The PLINK conversion at the end only touches the pedigrees phased in that run.
+- `4_Converting_PhasedVCF_simData.R`: also reads `noPedigree` → `<GE>_SNP<n>_noPedigree_AllChrs`. No `*_PhasedHaplotypes_*` object for noPed (not used in steps 5–7).
+- `5b_Phasing_Accuracy_simData.R`: `noPed` scored at the "phased" stage (SER etc.) and for imputation; no label check and no flipped stage (no parent-of-origin without a pedigree).
+- `8_Summarise_Phasing_Accuracy_simData.R`: third level "No pedigree" (grey) in tables and the SER plot; parent-of-origin / chromosome-class plots unchanged (no noPed rows). Tested on Rep 1's old 5b file with fake noPed rows: runs, plots OK.
+- sbatch: `3_RunBeagle_simData_sbatch_loop.sh [peds]` (default all; `noPed` adds only the new runs; job name/file carry the ped tag); new `5b_Phasing_Accuracy_simData_sbatch(_loop).sh` and `8_Summarise_Phasing_Accuracy_simData_sbatch.sh`; step-4 time limit 1 h → 3 h (it now reads 6 instead of 4 sets).
+- Run order on the cluster (sim): `bash 3_RunBeagle_simData_sbatch_loop.sh noPed` → `4_Converting_PhasedVCF_simData_sbatch_loop.sh` → `5_Haplotype_ParentAssignment_simData_sbatch_loop.sh` → `5b_Phasing_Accuracy_simData_sbatch_loop.sh` → `sbatch 8_Summarise_Phasing_Accuracy_simData_sbatch.sh`. Step 4 is stale in all reps (April/May); step-5 Route files exist only in Rep 1 (May) and 5b stops without them.
+
+## 13. Sim 5b rerun (2026-11-30) — first results with the bug A/B fixes, `map=` and noPed
+
+- All 10 jobs finished 11-30 12:11, empty `.err`. Every rep: Beagle saw the pedigree (`ped_ids_in_vcf` = 1), step-4 objects carry the right IDs (0 wrong labels; 252 recPed / 248 matPed), all controls pass. 200/200 rep × condition × stage combinations, 240 workers each, no NA. Flipped-stage SER = phased-stage SER exactly (step 5 swaps whole chromosomes, so switches don't change) — as expected.
+- Worker switch-error rate, % (mean over 10 reps [range]); NoGE / WithGE nearly identical:
+
+| Array | noPed | matPed | recPed |
+|---|---|---|---|
+| 2k NoGE | 2.58 [2.35–2.87] | 2.76 [2.31–3.16] | 6.12 [4.79–7.44] |
+| 2k WithGE | 2.62 | 2.89 | 6.40 |
+| 50k NoGE | 0.15 [0.14–0.17] | 0.09 | 0.02 |
+| 50k WithGE | 0.14 | 0.10 | 0.02 |
+
+- Parent-of-origin after step 5 (% het sites, workers): 2k matPed (Route 2) 96.8, recPed (Route 1) 91.4; 50k matPed 99.2, recPed 99.9 (WithGE the same within 0.2).
+- **The genetic map did not fix the 2k pattern** (before: recPed 6.1, matPed 3.0, no ped 2.7): at 2k the reconstructed pedigree doubles the SER and no pedigree is best; at 50k the pedigree helps (recPed 0.02 vs noPed 0.15). → At 2k, noPed phasing + step-5 labelling could beat recPed phasing; argument for adding noPed to steps 4–8.
+- Step-8 phasing summary (`Outputs_PhasingAccuracy/`) not yet rerun (still 11-17).
+
+## 14. noPed added to step 5 and 5b (2026-11-30; noPed step 5 submitted 11-30)
+
+- `5_Haplotype_ParentAssignments_functions.R`: `Route1_flipping()` / `Route2_flipping()` get a `phasing` argument (defaults `"recPed"` / `"matPed"` = previous behaviour, real data unchanged); the haplotype object is `get(paste0(<Data_type>, "_PhasedHaplotypes_", phasing))` instead of hard-coded. Backup of the old file: session scratchpad only.
+- New `5_Haplotype_ParentAssignments_noPed_simData.R` (runs on its own after the main step 5, does not touch its outputs): builds `<GE>_SNP<arr>_PhasedHaplotypes_noPed` from the step-4 `*_noPedigree_AllChrs` with the step-4 `Haplotype_using_pedigree()` (IDs taken from the recPed file = all 252: 240 workers, 8 queens, 4 DPCs in every condition, Rep 1 checked; script stops if any needed ID lacks two haplotypes), then Route 1 noPed (noPed phasing + recPed `_filtered` for the assignment) and Route 2 noPed (noPed phasing + `Worker_pedigree_matPed`), 2k/50k × NoGE/WithGE, no SimTrue. Output `Pipeline/5_Haplotype_ParentAssignments_noPed.RData` (Route1/2_<GE>_SNP<arr>_noPed, the noPed haplotype objects, the pedigrees); checkpoint save after Route 1.
+- sbatch: `5_Haplotype_ParentAssignment_noPed_simData_sbatch.sh` (16 GB, 12 h; main step 5 took ~6 h incl. SimTrue) + `_loop.sh`.
+- Next: 5b flipped stage + label check for noPed; then steps 6–8.
+- **5b extended (2026-11-30):** loads `Pipeline/5_Haplotype_ParentAssignments_noPed.RData` (stops if missing). noPed now also gets a label check (`compare_labels` of the noPed step-5 haplotype objects vs Beagle's raw output; `ped_ids_in_vcf` = NA) and a flipped stage for **both routes** (Route1_<GE>_SNP<arr>_noPed, Route2_..._noPed). `phase_acc` has a new `Route` column (NA before flipping; Route1/Route2 after). Loop body now one path for all three phasings.
+- **Step 8 phasing summary:** groups by `Route` too (per-rep and summary tables); 5b files without `Route` still work (recPed flipped → Route1, matPed → Route2). Parent-of-origin plot: rows = route, colour = phasing; chromosome-class plot: columns = array × route, only the phasings each route has. Tested in the scratchpad on the current 10 5b files (same numbers as section 13) and on fake new-format files with noPed flipped rows: no warnings, plots OK.
+- Run order once the noPed step 5 has finished in all reps: `5b_Phasing_Accuracy_simData_sbatch_loop.sh` → `sbatch 8_Summarise_Phasing_Accuracy_simData_sbatch.sh`.
+- **Status 2026-12-01 08:10: noPed step 5 did NOT finish.** All 10 reps: Route 1 noPed done and saved (checkpoint RData 11-30 16:57–17:13, 14 objects). Route 2 noPed: NoGE 2k + WithGE 2k done, NoGE 50k stopped at worker 130–189 of 240; nothing saved for Route 2. All 10 `.out` stopped at 11-30 18:08:09–18:08:20, at the same time as the Colony SNP5 logs (18:04–18:07), with nothing written to the `.err` files (no OOM, time-limit or cancel message) → probably a problem on the cluster, not the script. Timing: Route 1 ~4 h 10 min (2k ~3.5 min per condition; NoGE 50k ~1 h 45 min, WithGE 50k ~2 h 20 min); Route 2 50k ~1.5 h per condition → whole job ~7–7.5 h (12 h limit OK).
+- **Rerun 2026-12-01:** the full noPed step 5 was resubmitted at 08:38 but ran ~2× slower than on 11-30 (2k 8–9 min per condition; NoGE 50k ~3 h 10 min projected), so Route 2 would not have finished within 12 h; cancelled at 11:44, before the Route-1 checkpoint (the 11-30 noPed RData files are untouched). Script change: optional 4th argument `routes` = `both` (default) | `Route2`. With `Route2` it rebuilds the inputs, loads the four `Route1_*_noPed` from the existing output, stops if any is missing or if the rebuilt noPed haplotypes / `Rec_pedigree_*_filtered` are not `identical()` to the saved ones, then runs only Route 2. The output is now saved after every condition (both routes). New wrappers: `5_Haplotype_ParentAssignment_noPed_Route2_simData_sbatch.sh` (24 h) + `_loop.sh`. Tested the skip-Route-1 branch in the scratchpad on rep 1's real noPed RData: Route 1 loaded unchanged, checkpoint keeps all objects, and it stops correctly when an input differs, a Route-1 object is missing, or the argument is wrong.
+
+## 15. Route 1 on the matPed phasing (2026-12-01)
+- Goal: compare noPed / matPed / recPed under Route 1 (dam + reconstructed sire for the assignment). Before this, Route 1 existed only for recPed (main step 5) and noPed (noPed step 5); matPed had only Route 2. Decided not to run the full grid (Route 2 on recPed).
+- New script `5_Haplotype_ParentAssignments_matPed_Route1_simData.R` (Rep, workingDir, softwareDir) → `Pipeline/5_Haplotype_ParentAssignments_matPed_Route1.RData`, saved after every condition. The step-4 `*_PhasedHaplotypes_matPed` objects lack the 4 DPCs Route 1 uses as sires (the maternal pedigree file has sire = 0, so `Haplotype_using_pedigree` takes no DPCs: 248 IDs). They are rebuilt from the same `*_matPedigree_AllChrs` with the reconstructed-pedigree file (252 IDs; checked that the matPed VCFs contain all of them in reps 1 and 7), and the script stops unless the rows of the 248 shared IDs are `identical()` to step 4's (`convert_genotypes` works value by value, so extra rows cannot change them). Kept as a separate script because the noPed Route-2 jobs were running from the noPed script (Rscript reads the script while it runs).
+- Wrappers: `5_Haplotype_ParentAssignment_matPed_Route1_simData_sbatch.sh` (16 GB, 24 h) + `_loop.sh`. Expected ~4 h per rep at 11-30 speed (Route 1 noPed took 4 h 10 min).
+- 5b: loads the new file (stops if missing); matPed now gets a flipped stage for both routes (Route 1 from the new file, Route 2 from the main step 5); matPed label_check now uses the rebuilt objects (a superset of step 4's with identical shared rows, so it also covers the DPCs). Parses; not run (needs the new outputs).
+- Step 8: no change needed (groups/plots by route already). Tested in the scratchpad with fake 5b files that have matPed Route-1 rows: no warnings, 20 flipped rows in the summary (Route 1: 3 phasings, Route 2: 2), parent-of-origin and chromosome-class plots OK.
+- Run order: noPed Route-2 jobs (running since 12-01 11:48) and `bash 5_Haplotype_ParentAssignment_matPed_Route1_simData_sbatch_loop.sh` can run at the same time (different output files) → when both have "Done" in all 10 reps: `bash 5b_Phasing_Accuracy_simData_sbatch_loop.sh` → `sbatch 8_Summarise_Phasing_Accuracy_simData_sbatch.sh`.
+- **Ran 2026-12-03:** submitted ~19:13, all 10 reps "Done" 22:42–22:52 (~3.5 h each: 2k ~4 min per condition, NoGE 50k ~1 h 40 min, WithGE 50k ~1 h 40 min). Rebuilt matPed objects 248 → 252 IDs, shared rows identical in all 4 conditions × 10 reps; 12 objects saved; `.err` only package messages. Next: 5b loop → step 8.
+
+## 16. 5b + step-8 phasing summary rerun; Route 1 matPed/noPed added to steps 6–8 (2026-12-04)
+
+- 5b (all 10 reps, 09:21–09:27) and step-8 phasing summary (09:34) ✅, `Outputs_PhasingAccuracy/` updated. Route 1 after step 5, workers, mean of 10 reps — parent-of-origin % het sites (SER %): 2k NoGE recPed 91.4 (6.12), matPed 96.8 (2.76), noPed 96.4 (2.58); 50k NoGE recPed 99.9 (0.017), matPed 99.2 (0.091), noPed 93.9 (0.150). WithGE within ~0.5. Route 2 gives the same PoO as Route 1 for the same phasing (matPed 96.8 / 99.2, noPed 96.4 / 93.9). → at 2k the recPed phasing is worst; at 50k noPed is clearly worse (chromosome-level phase, chr_correct 0.78 vs 0.97–1.0).
+- User (2026-12-04): add Route 1 on matPed and noPed to steps 6–7 (Route 2 stays matPed only; noPed Route 2 exists in step 5 but is not carried forward).
+- Step 6 sim: after Route 1 recPed, loads `Pipeline/5_Haplotype_ParentAssignments_matPed_Route1.RData` and `..._noPed.RData` each into its own environment (so the rebuilt matPed haplotypes with DPCs don't replace the main step-5 objects) and runs `calculate_gametic_relatedness_R1` with that file's `Route1_<GE>_SNP<arr>_<ped>$results_flipped` + `<GE>_SNP<arr>_PhasedHaplotypes_<ped>` and the main file's `Rec_pedigree_*_filtered` (stops if the extra file's pedigree differs, or a file/object is missing). New column `Pedigree` (True / recPed / matPed / noPed) in `Route1_Mend_Sim.Rdata` and `Route2_Mend_Sim.Rdata` (Route 2 = matPed); `Phasing` labels unchanged. Extra plots `Route1_matPed.png`, `Route1_noPed.png`.
+- Step 7 sim: Route 1 scripts (PatSis, PatFatSis) take an optional 6th argument `recPed` (default) | `matPed` | `noPed`; new helper `route1_step5_input()` in `7_DeterminingPatrilines_functions.R` (same separate-environment loading + pedigree check). Outputs `Pipeline/7_<PatType>_<GE>_SNP<arr>_Route1_<matPed|noPed>.Rdata`; recPed names unchanged. Wrappers: `_PHASING_` in job name and as 6th arg; `7_DeterminingPatrilines_simData_loop.sh` submits 360 jobs (Route 1 × 3 phasings + Route 2, 320, plus 40 SimTrue).
+- Step 8: patriline summary reads 36 step-7 results per rep (table `step7_runs`), adds `Route` + `Pedigree` columns, groups/merges by them, plot columns R1 recPed / R1 matPed / R1 noPed / R2 matPed (SimTrue under R1 recPed and R2 matPed as before), width 2800. MS summary groups by `Pedigree`, rows Route1_recPed / Route1_matPed / Route1_noPed / Route2_matPed, `Opposing_rate_summary.csv` gets `Pedigree`; stops if step-6 files lack `Pedigree`. **The MS summary also reads real step 6 (still May, old format) → needs real step 6 rerun first.**
+- Tested in the scratchpad on a tiny fake rep (no SimRep workspace loaded): step 6 end-to-end (each phasing's workers have 0 opposing alleles vs their own phasing's parents → right objects paired; the step-4 matPed object without DPCs is not used), loader (right objects for all 3 phasings, main workspace untouched, stops on bad arg / differing pedigree / missing file), loop dry run (360 unique job names, no leftover placeholders), both step-8 summaries on fake 10-rep outputs (per-phasing values kept apart, long tables exactly 3 × rows → no cross-join, plots OK).
+- To run: `bash 6_Checking_Gametic_MS_simData_sbatch_loop.sh` and `bash 7_DeterminingPatrilines_simData_loop.sh` (independent) → step-8 patriline summary; MS summary after real step 6.
+- **Step 7 sim ran 2026-12-04 ✅:** all 360 jobs ran in parallel 10:12:38–10:18:02 (5.4 min wall). Every `.out` ends "Done", every `.err` empty; 36 new `7_Pat*.Rdata` per rep (rep 1 also has the old stray `7_PatFatSis_WithGE_SNPNoGE_Route1.Rdata`, ignored by step 8). Per job: PatSis 2–3 min, PatFatSis 2.5–5 min (SimTrue slowest, ~5 min); matPed/noPed jobs ~10 s slower than recPed (extra file). All threshold runs succeeded (5 per PatSis, 15 per PatFatSis file); all 240 workers clustered in every sim condition, also Route 1 (every sim worker has an AlphaAssign sire). June step 7 took hours per job → the matrix-product similarity (section 10 / item 4) works.
+- Step 6 sim (submitted with step 7, 10:12): rep 1 had done Route 1 recPed (True + 4 data sets) by ~10:22 → ~2 min per data set, so ~40 min per rep in total (May: ~12 min per data set).
+- **Step-8 patriline summary ran 2026-12-04 10:28 ✅** → `Patriline_determination_PatSis.png`, `Patriline_determination_PatFatSis.png`, `PatSis_summary.csv`, `PatFatSis_summary.csv` (project root; per rep `SimRepN/Outputs/PatrilineDetermination/`). Log warnings "Removed 30 / 90 rows" = Patriline/DPQ is NA for Route 2 and SimTrue (no reconstructed pedigree) — expected, as before. Headline (NoGE, mean of 10 reps): PatSis % of true nPatrilines at sister threshold 0.9 = 100 for every route/phasing (True 94); at 0.95 = 100 except R1 recPed 2k 145 (oversplits); 1.0 ≈ 229 (R1 recPed 50k 181); 0.75 ≈ 10. PatFatSis (sis 0.9): % workers to the true father = 98–100 at father threshold 0.9/0.95 for every route/phasing; at father threshold 1.0 only 0–2 (exact identity rarely reached) except R1 recPed 50k 56 (WithGE lower, max NoGE–WithGE difference 21 points); nPatrilines 100 in all. → at usable thresholds the phasing pedigree barely matters for patriline determination in the sim; it shows only at strict thresholds.
+
+## 17. Colony SNP5 full likelihood without inbreeding (2026-12-04)
+- User: run Colony SNP5 full likelihood without inbreeding **in addition to** the pairwise SNP5 run (pairwise stays in Data/Colony with SNP1–4 settings and is what the processing reads). Details and tests: checklist, Colony SNP5 bullet ("Added 2026-12-04"). To run: `bash 2_Colony_simData_SNP5_FL_noInbreeding_sbatch_loop.sh` (20 jobs, 200 h); independent of `bash 2_Colony_simData_SNP5_sbatch_loop.sh` (pairwise). Evidence on runtime: July (inbreeding + female monogamy) NoGE 6.2 h / WithGE 61 h; Nov (inbreeding + polygamy both) > 160 h unfinished → female polygamy (needed: queens mate with several DPCs) is the likely cost; dropping inbreeding may not be enough. PairwisePaternity appears in the first minutes, so a timed-out run still leaves it (but no BestConfig / timing row).
+
+## 18. Real-data MAF (2026-12-04)
+- Plot `Real_data/Outputs/MAF/Real_MAF_histogram.png` (script `Plot_MAF_realData.R` there; frequencies `Slov_fM_QC_allSamples.frq` = PLINK `--freq --nonfounders` on `Data/Slov_fM_QC`, 253 samples × 1,658 markers). Median MAF 0.16, mean 0.19; skewed to rare alleles (0.01–0.1: 540 markers), flat ~20–30 per 0.01 bin above 0.25.
+- **Finding (not fixed, for the user to decide):** PLINK 1.9 computes frequencies — incl. the step-1 `--maf 0.01` filter — from **founders only** unless `--nonfounders`. The real `.fam` lists mothers only for the workers of B0003350, B0003389, B0003436 (89 workers), so "founders" = an arbitrary 198/288 (pre-QC) or 164/253 (final) samples. And the MAF filter runs before sample QC. Result: over the 253 analysed samples, 71 of the 1,658 markers have MAF < 0.01, 13 of them monomorphic. Pre-QC, 134 markers fall on different sides of 0.01 depending on founders-only vs all samples (founders-only removes 1,679 at MAF < 0.01, all samples 1,611). Options: add `--nonfounders` in step 1, and/or re-apply `--maf` after sample QC; either changes the real marker set → real steps 1–8 rerun. Sim step 1 not checked for the same issue.
+
+## 19. Real data with only MAF > 0.3 markers (set up 2026-12-04, not submitted)
+- User: repeat the whole real analysis with only SNPs with MAF > 0.3. Count: **433 of 1,658** (MAF over the 253 final samples; founders-only 430; if applied before sample QC 445). Per chromosome 11–67 (chr1 67, chr16 11).
+- Setup: own working folder `RealMAF03/` (link `Scripts -> ../Scripts`); every real script uses only `<workingDir>/Real_data/` and `<workingDir>/Scripts/`, so nothing in the main `Real_data/` is touched. Step 1 (`1_PreparingData_realData.R`) has an optional 4th argument `mafFinal`: after the unchanged marker + sample QC it writes `Slov_fM_QC_allMAF` (all markers), computes MAF with `--freq --nonfounders`, and keeps markers with MAF > mafFinal as `Slov_fM_QC` (all later steps read `Slov_fM_QC*`). Sequoia and Colony real now read `Data/SNP_samples_2022.csv` (written by step 1, same content) instead of the copy at the top of `Real_data/` (would not exist in a new folder).
+- Tested locally (scratchpad, real raw data): without the 4th argument step 1 reproduces the current `Slov_fM_QC.bed/.bim/.fam` byte for byte; with 0.3 → 433 markers, the same 253 samples, exactly the expected marker list.
+- Chained submit script `Scripts/sbatch/Real_pipeline_sbatch.sh <workingDir> <tag> [mafFinal]` (14 jobs, afterok): 1 → AlphaAssign, KING, Colony; AlphaAssign → Sequoia, Beagle; 3 → 3b ×3, 4 → 5 → 6, 7 → 8. Dry run with a stub sbatch OK. To run: `bash Real_pipeline_sbatch.sh /home/jo319kis/Projects/Honeybee_patriline_paper/RealMAF03 MAF03 0.3`.
+- Caveats: real steps 3–8 have not been run as cluster jobs this way before, and real 4–8 not since May/June (also pending for the main data); with 11–67 markers per chromosome the haplotype steps (phasing, sister similarity) have much less information than with 1,658, while the parentage tools are usually fine with a few hundred high-MAF SNPs.
+
+## 20. MAF real vs simulated (2026-12-04)
+- `Outputs_MAF/MAF_real_vs_sim.png` + `MAF_real_vs_sim_summary.csv` (script `Plot_MAF_real_vs_sim.R`; PLINK `--freq --nonfounders` on the QC'd files, all 10 reps, SNP4 = 2k, SNP5 = 50k, NoGE + WithGE in `frq/`). User decided to run the real MAF > 0.3 analysis (section 19; submit command given, run by the user on the cluster).
+- Real vs sim (NoGE, mean of reps): median MAF 0.16 vs 0.22 (2k and 50k alike); MAF < 0.05: 20% vs 12%; MAF > 0.3: 26% vs 36%; MAF > 0.4: 13% vs 18%; monomorphic: 13 vs 0. 2k and 50k spectra identical; WithGE ≈ NoGE. Between 0.05 and 0.25 real ≈ sim. Absolute count of MAF > 0.3 markers: real 433, sim 2k 436 → the real MAF>0.3 set has as many common SNPs as sim 2k.
+- Sim spectrum zig-zags at low MAF (peak at 0.02–0.04): family structure — every allele comes from the 12 founders, and one copy in a queen reaches ~half of her ~30 workers (≈16/504 ≈ 0.03). Real has many more markers below 0.02 (7.3% vs 0.3%): rare alleles carried by single individuals (unsampled fathers/drones, genotyping errors).
+- Sim QC uses `--maf 0.01` founders-only too (12 founders = 8 queens + 4 DPCs, 240 workers with parents), but in the sim all worker alleles come from the founders, so in effect it only removes markers monomorphic in all samples.
+
+## 21. Main real data steps 4–8 rerun (2026-12-04, locally) + step-8 MS summary
+- Run locally one after the other (real data is small; workspaces 1–2 MB), logs in `Real_data/Pipeline/logs/`, inputs = the 11-23 step 1–3 outputs (1,658 markers; Beagle 1,642 after noDupPos). All exit 0, no errors. Times: step 4 40 s, 5 4 min, 6 19 s, 7 4 s, 8 3 s.
+- Step 4: every ID carries its own Beagle haplotypes (matPed 245/245, recPed 249/249, 0 NA) → bug B fixed for real too. Step 5: Route 1 118 workers (sires 3548 43, 3550 34, 3551 14, 3552 27 = the 11-23 AlphaAssign), Route 2 237 workers.
+- Step 6 (opposing-allele rate, % of parent-homozygous markers): Route 1 maternal 1.84, paternal vs reconstructed sire 2.27 (median per worker 2.21; by sire: 3548 1.78, 3550 2.33, 3551 1.48, 3552 2.70); Route 2 maternal 0.45.
+- Step 7/8 (PatSis, 8 queens): mean patrilines per queen by sister threshold 1.0/0.95/0.90/0.85/0.75 — Route 1 (15 workers/queen) 14.8/8.8/5.5/3.8/1.5; Route 2 (30 workers/queen) 29.4/10.8/9.9/6.5/2.8. Summary `Real_data/Outputs/PatrilineDetermination/Patriline_summary.csv`, plot `Patriline_determination_PaSis_real.png` (project root).
+- Step-8 MS summary (`8_Summarise_MS_simData.R`) run locally → `MS_plot.png`, `Opposing_rate_summary.csv` (root). Plot changed: each panel's curves scaled so the mean curve peaks at 1 (peak heights differed ~100×; most panels looked flat), x breaks 0.1/0.15/0.2. Opposing % (NoGE; WithGE within 0.1): R1 recPed 2k 1.38 pat / 1.35 mat, 50k 0.01/0.01; R1 matPed 2k 0.69/0.28, 50k 0.21/0.11; R1 noPed 2k 0.77/0.62, 50k 1.60/1.58; R2 matPed mat 2k 0.27, 50k 0.11; True 0. Real R1 recPed 2.27/1.84, R2 0.45 — same ordering as sim 2k, about 1.5× higher. MAD is not comparable across data types (≈ 0.5 × share of markers where the parent is heterozygous: True ~0.12 on all segregating sites, sim arrays ~0.18, real ~0.15 with its lower MAF) → use the opposing rate.
+
+## 22. All summaries rerun; Colony processing + step 9; MAF > 0.3 real results (2026-12-04 afternoon)
+- Ran locally (logs `Outputs_logs_2026-12-04/`): `8_Summarise_Imputation_CV.R` (first run; `Outputs_ImputationCV/`, numbers = section 11), `2-2_Colony_process_output.R` for reps 1–10 (+ real), `9_Summarise_pedigreeReconstruction.R` (`PedigreeReconstruction_results.csv/.png`). Not rerun: `8_Summarise_Haplotype_Accuracy.R` (loads every rep's 100 MB step-5 workspace for the old raw-phasing check, NoGE recPed/matPed only; superseded by the 5b/step-8 phasing summary).
+- Sim Colony SNP5 pairwise (PLS) runs done by the user 12-04 ~11:26–11:45 (all 10 reps, NoGE + WithGE, ~18 min each, 240 offspring). The PLS check job (rep 1 SNP4 vs the FL run's PairwisePaternity) was not run. FL no-inbreeding SNP5 jobs running.
+- `2-2_Colony_process_output.R` fixes: `library(dplyr)` (real part used stats::filter; select() missing); real pedCompare selected `OffspringID` after the merge had renamed it `ID`; reads `Data/SNP_samples_2022.csv`. Sim Colony (mean of 10 reps, of 240 workers, assigned/correct): SNP1 NoGE 98/93, WithGE 11/11; SNP2 240/239; SNP3–5 240/240. Real: 140 of 237 workers with a sire (11-25 run).
+- Step 9 (% assigned / % correct, sim mean): AlphaAssign SNP1 0, SNP2–5 100/~100; KING SNP1 65/29, SNP2 80/92, SNP3 93/100, SNP4 98/100, SNP5 96/100; Sequoia SNP1 7/89, SNP2 98.6/100, SNP3 99.5, SNP4 99.9, **SNP5 0** (Sequoia log: 35,303 SNPs → "assigned 20 dams and 0 sires"; at 1,242 SNPs 240 dams / 237 sires — Sequoia not usable on the dense 50k panel as is; decide: report, or run on a thinned subset); Colony SNP1 41 (WithGE 4.5), SNP2–5 100/~100. Real: AlphaAssign 49.0%, Colony 59.1%, Sequoia 24.1%, KING 23.7%. Sim AlphaAssign results are from 07-06, valid (sim data 05-06, script 06-02).
+- **MAF > 0.3 real (`RealMAF03/`)**: cluster run (user) did steps 1–4, AlphaAssign, KING, Sequoia, 3b; step 5 stopped on a three-way tie ("Multiple if statements are true", worker 24, chr 15, scores 16/16/1.71/16). Fix in `Route1_flipping` (both copies): three scores tied at the maximum fire two rules that always give the same assignment (checked all four positions of the low score), so the check now lets them pass. Still stopping (methods decision, never happened yet): four-way ties ("All values are equal") and the 24 patterns where two scores tie at the max and the other two also tie (no rule fires). Steps 4–8 then run locally (the cluster step-4 workspace stores the cluster workingDir, so step 4 was redone locally first); Colony MAF03 still running on the cluster; the cluster's pending 6–8 jobs will never start (cancel them).
+- MAF03 vs all 1,658 SNPs: AlphaAssign 88 vs 118 sires — **the 88 are identical, and the 30 lost are exactly the doubtful ones (27 → B0003552, 3 weak → B0003550)**; KING 57 vs 57; Sequoia 75 vs 57 sires (232 vs 196 dams). Opposing %: R1 maternal 2.69 vs 1.84, paternal 3.33 vs 2.27; R2 maternal 1.38 vs 0.45. Patrilines per queen at sister 1.0/0.95/0.90/0.85/0.75: R1 11.0/10.4/5.1/3.9/2.4 (vs 14.8/8.8/5.5/3.8/1.5; 11 workers per queen), R2 29.6/16.9/11.2/10.1/7.2 (vs 29.4/10.8/9.9/6.5/2.8).
+- Decided 2026-12-04 (user): phasing accuracy is scored on the simulated data only (5b / step-8 phasing summary); no indirect phasing-accuracy measure on the real data, and no real noPed phasing.
+
+## 23. Colony: pairwise vs full-likelihood paternity (recomputed 2026-12-04, all 10 reps)
+- Script: scratchpad `colony_fl_vs_pw.R` (PW = `.PairwisePaternity`, FL = `.Paternity`; FL fathers named `*`/`#` = inferred unsampled → not assigned). SNP1–4 = November FL runs with inbreeding; SNP5 FL not available (PLS run's `.Paternity` is not FL; FL no-inbreeding runs still iterating at 13:26).
+- % of 240 workers with a sire, NoGE / WithGE: SNP1 PW 41 / 4.5, FL 9 / 8 (ProbDad1 ≥ 0.95: 1 / 0); SNP2 PW 100, FL 55 / 54 (26 / 29); SNP3 PW 100, FL 89 / 88 (85 / 88); SNP4 PW 100, FL 89 / 88 (88 / 85; per rep 143–240). FL accuracy ≈ PW (SNP1 ~91%, SNP2 99.8%, SNP3–4 100%); where both assign, same sire (except ~1 worker per rep at SNP2).
+- Real: PW 140/237 (B0003548 43, 3550 44, 3551 14, **3552 39**); FL 56 (all ProbDad1 ≥ 0.95; 3548 11, 3550 31, 3551 14, **3552 0**); all 56 = PW sire = AlphaAssign sire; all 118 AlphaAssign sires = PW sire. FL, Sequoia, KING and MAF>0.3 AlphaAssign all give B0003552 nothing.
+- Effect on step 9 if FL were reported: Colony assignment rate SNP2 100→55, SNP3–4 100→89, real 59→24; accuracy unchanged. Decision still open (12-03 decision = PW).
+- Why FL assigns fewer (checked 2026-12-04 on `.BestConfig`; `.Paternity` simply omits workers without a candidate sire): the workers FL gives to inferred unsampled fathers (`*`/`#`) are always **whole drone patrilines** (SNP3–4: 0 split patrilines), and the share rises with patriline size — SNP3–4: 1–2 workers ~0%, 3 workers 5–8%, 4–5 workers ~40%, > 5 workers 100%; SNP2 already 21–72% for 1–5 workers. Each inferred father collects ~2.6 true drone patrilines (~2.5 inferred fathers per DPC). Interpretation: Colony's diploid model lets a father pass a random allele to each offspring, so k daughters of one drone sharing the same paternal allele at a locus where the DPC is heterozygous costs (1/2)^(k−1) per locus; an inferred unsampled father homozygous there fits for free → large patrilines go to unsampled fathers. Pairwise scores each worker–DPC pair alone and never sees that cost. So FL's lower rate is model mismatch (drone fathers are haploid, the candidate is the diploid DPC), not lower accuracy.
+
+## 24. Real-data inbreeding: GRM F and ROH (2026-12-04)
+- GRM (VanRaden method 1, `Data/Slov_fM_QC`, 253 × 1,658, p from all samples, missing = mean): F = diag(G) − 1. Queens mean −0.053 (−0.121 to 0.010; B0003350 0.010, 3389 −0.027, 3436 −0.086, 3467 −0.085, 3509 −0.008, 3553 −0.046, 3583 −0.121, 3631 −0.064); DPCs −0.060; workers −0.058; mean diag(G) 0.942 (p from the related sample). PLINK `--het` F queens mean −0.078, none > 0. → no inbreeding.
+- ROH (PLINK `--homozyg`, outputs `Real_data/Outputs/ROH/`): panel 7.8 SNPs/Mb (median gap 75 kb, max 1.6 Mb). Defaults: 0 ROH. Low-density settings (≥ 15 SNPs, ≥ 1 Mb, density 250 kb/SNP, gap 1 Mb, window 15 SNPs, 2 missing, threshold 0.05): window-het 1 → 3,923 ROH, median 2.2 Mb, F_ROH (/212.6 Mb) queens 0.178, workers 0.176, DPCs 0.259; window-het 0 → 1,054 ROH, queens 0.037, workers 0.039, DPCs 0.078. Null (positions shuffled within chromosome, 3 shuffles): het 1 queens 0.139, workers 0.157, DPCs 0.212; het 0 queens 0.025, workers 0.032, DPCs 0.048 → most "ROH" are chance runs; the small excess can come from LD. With ~22 cM/Mb, a 2 Mb run ≈ 44 cM ≈ an inbreeding loop of ~2 meioses, so this panel could only detect very close inbreeding. 16 duplicated SNP names remain in `Slov_fM_QC` (duplicate positions; removed later by the Beagle noDupPos step).
+- Relatedness (2026-12-04; KING-robust via plink2 `--make-king-table` on the 8 queens + 4 DPQs, and the GRM above): DPQ–queen pairs unrelated — KING −0.065 to 0.028 for B0003548/3551/3552 (mean −0.025), GRM −0.16 to 0.06; none at first-cousin level (0.0625). **B0003550 is an outlier**: KING −0.16 to −0.23 with every queen, because it has the lowest heterozygosity of all 253 samples (0.210 vs mean 0.284, z −4.2, PLINK F 0.19) and the highest missingness among queens/DPQs (6.7%) — like B0003549 (removed, het 0.058) but milder, passed the 6-SD rule. Possibly partial allele dropout; it sires 31–44 workers (AlphaAssign 34, Colony PW 44, FL 31). Queens are related among themselves: 11 of 28 pairs > 0.0625; B0003583–B0003350 0.187, B0003631–B0003553 0.168, B0003631–B0003436 0.128. DPQs B0003551–B0003548 0.115. Honeybee expectations (haploid drones): daughters of one queen are 0.375 if they share the drone, 0.25 if their drones are brothers (same DPQ), 0.125 if the drones come from unrelated DPQs.
+- **PLS check done 2026-12-04 13:50** (`2_Colony_simData_pairwise_check_sbatch.sh`, rep 1 NoGE SNP4, 1.4 min): `SimRep1/Data/Colony_PLS_check/NoGE_SNP4.PairwisePaternity` is **byte-identical** to `Data/Colony/NoGE_SNP4.PairwisePaternity` from the November FL run → SNP5 (PLS-only) and SNP1–4 (pairwise step of FL runs) are directly comparable.
+- Status 16:40: still running on the cluster — 20 Colony SNP5 FL no-inbreeding jobs (started 11:26, logs updating, none finished; 200 h limit) and the RealMAF03 Colony (started ~12:03; main real Colony took 37 h). Pending forever: Real_MAF03_6/7/8 (dependency on the failed cluster step 5; done locally instead).
+
+## 25. Weekend status (checked 2026-12-07 08:20)
+- **RealMAF03 Colony ✅** 12-04 12:03 → 12-05 05:31 (1,049 min ≈ 17.5 h; main real run 37 h). Pairwise (PW, what the processing reads): 149 of 237 workers with a sire (B0003548 43, 3550 54, 3551 14, 3552 38) vs 140 with all 1,658 SNPs; all 137 workers assigned in both runs have the same sire (3 lost, 12 gained, mostly → 3550). Full likelihood (FL, `.BestConfig`): 57 (3548 11, 3550 31, 3551 14, **3552 1**) vs 56; the 56 are identical, +1 worker to B0003552. PW agrees with MAF03 AlphaAssign for all 88 of its sires. Colony processing / step 9 for MAF03 not run yet. Cluster jobs Real_MAF03_6/7/8 (pending forever) still to cancel if not done.
+- **Sim Colony SNP5 FL no-inbreeding: 20 jobs still running, none finished** (no BestConfig). CPU time 2,870–4,070 min (48–68 h) of the 200 h limit (limit ≈ 12-12 ~19:30). NoGE at temperature round Tmr 8–10, WithGE only at Tmr 2–3 (much slower, as in July: NoGE 6.2 h vs WithGE 61 h). Finish time not predictable from the log.
+
+## 26. Why Sequoia assigns no sires at 50k (2026-12-07, SimRep1 NoGE, local tests; scripts in `Notes/2026-12-07_sequoia_snp_number/`)
+- Not only sires: the SNP5 runs assign only 20 (NoGE) / 23 (WithGE) of 240 **dams** too (2k: 240 dams, 237 sires). Sequoia 3.2.0, `Module = "par"`, defaults (Err 1e-4, Tassign 0.5, Tfilter −2); same in July.
+- **Not the data:** `CalcPairLL` on 15 true worker–mother and 15 worker–DPC pairs: at 35,303 SNPs PO is the most likely relationship for all mothers (next best −500 log10) and 11/15 DPCs (vs 8/15 at 1,242 SNPs). Total likelihood finite (SNP5 −76.7 per SNP after assignment vs SNP4 −49.9) → no numerical failure; the assignment step just accepts almost nothing.
+- **It is the SNP number:** the same 50k data thinned at random — 1,242 SNPs: 240 dams / 238 sires (all correct); **5,000: 240 / 240 (all correct)**; 10,000: 240 / 70; 20,000: 110 / 0; 35,303: 20 / 0. Every assignment that is made is correct; Sequoia only stops assigning.
+- **Not the drone (supersister) structure:** at 20,000 SNPs, one worker per drone (119 workers; no supersisters, so the honeybee structure matches Sequoia's diploid model) → 62 dams / 0 sires; supersister pairs (118 workers) → 64 / 0. Same failure.
+- Remaining explanation (not proven): Sequoia multiplies per-SNP likelihoods as if SNPs were independent; with 12 founders the 50k panel is in strong LD and allele frequencies come from a sample of 8 families, so small model misfits are counted 35,000 times. Sequoia's help (`?sequoia`, example 2): "ideally, select 400-700 SNPs: high MAF & low LD".
+- Options: report SNP5 = not usable with Sequoia as is, or run Sequoia SNP5 on a thinned subset (5,000 random SNPs worked perfectly in rep 1; or 400–700 high-MAF low-LD SNPs per the author). Not decided.
+
+## 27. Decisions 2026-12-07 (user)
+- Colony full-likelihood numbers go in the **supplement** (main text = pairwise, as decided 12-03).
+- Real `--maf` founders-only (section 18): **leave as is** (user, 2026-12-07). The raw lab file `newPat_12.ped` lists mothers for the 90 workers of B0003350/3389/3436 (no fathers), so the `--maf 0.01` frequencies came from 198 of 288 samples; effect small (71 of 1,658 final markers MAF < 0.01 over 253 samples, 13 monomorphic). Step-5 tie handling (four-way / two-pair ties): not needed — never occurred; the script stops if it does.
+- **Reproducibility / seeds (checked 2026-12-07):** the simulation itself (step 0 `0_CreateFounders_simData.R`: `simulateHoneyBeeGenomes`, 10 generations of random crosses, SNP-chip sampling; step 1 `1_PreparingData_simData.R`: mating, arrays, WithGE errors via `rbinom`/`sample`) has **no `set.seed`** → rerunning gives different populations. The generated data are saved per rep (May 2026: `Pipeline/0_FounderPop_inbred.RData`, `Data/SP_object.Rdata`, `Data/Pop_withFathers.Rdata`, `Data/Sim_NoGE|WithGE/` PLINK files), so everything downstream is reproducible from those files. Downstream: Beagle 4.0 default seed (no `seed=` given → fixed), Colony seed 123, 3b seed 2026 (+ rep/GE/array offsets); step-5 Route 2 random tie-break (`sample`, no seed) never fired in any sim or real log → step 5 deterministic in practice. To do for the paper: archive the SimRep data (can't be regenerated exactly); optionally add `set.seed(Rep)` to steps 0–1 for future runs (changes nothing for existing reps).
+
+## 28. Real paternity, all SNPs vs MAF > 0.3, all tools (2026-12-07)
+- Per-worker table: `Real_data/Outputs/Paternity_all_vs_MAF03_perWorker.csv` (237 final workers with a known mother; columns tool × marker set). Colony pairwise = `.PairwisePaternity`, full likelihood = `.BestConfig` (DPC fathers only).
+- Workers with a sire, all SNPs → MAF > 0.3: AlphaAssign 118 → 88; Colony PW 140 → 149; Colony FL 56 → 57; Sequoia 57 → 75; KING 57 → 57.
+- **No conflicts anywhere:** no worker gets different sires from different tools or from the two marker sets; all differences are assigned vs not assigned.
+- By DPC: B0003551 14 in every tool and set. B0003548 43 (AA, Colony PW, Sequoia MAF03, KING MAF03; Colony FL 11, Sequoia all-SNP 31). B0003550 varies most (AA 31–34, PW 44–54, FL 31, Sequoia 13–18, KING 2/0 — KING likely hit by B0003550's low heterozygosity, section 24). B0003552: only AA all-SNP (27) and Colony PW (39/38); 0 in AA MAF03, Sequoia, KING; FL 0/1.
+- Support (number of 5 tools naming the sire): all SNPs ≥ 3 tools 86 workers, MAF03 88; B0003552 workers never have > 2.
+
+## 29. Relatedness real vs sim: allele-frequency base, per-replicate plot (2026-12-10)
+- Question (user): use p = 0.5 for both GRMs instead of each data set's own frequencies? **No.** With p = 0.5 the expected G for an unrelated, non-inbred pair is 2·mean((1−2p)²) over SNPs, which depends on the MAF spectrum: real (mean MAF 0.19) 0.93, sim 2K (0.23–0.24) 0.71–0.77; self (G−1) 0.47 vs 0.35–0.39. So p = 0.5 shifts real by ~0.2 more than sim, purely from the panel, larger than the differences of interest. Own frequencies (both samples = 8 queens × 30 workers + 4 DPQs/DPCs) are like for like for within-colony values; between-group values depend on sample composition (sim DPQs are sisters and father every worker → they pull the sample frequencies). Proposed frequency-free check: KING-robust kinship (not done yet).
+- `0a_Compare_real_sim_data_relatedness.R` now also writes `Relatedness_between_groups_perRep.png/.csv` (off-diagonal only: queen-queen, DPQ-DPQ, queen-DPQ; real + each replicate). Means: queen-queen real −0.001, reps 0.048–0.125; DPQ-DPQ real 0.000, reps 0.066–0.150; queen-DPQ real −0.088, reps −0.18 to −0.26. Every replicate on the same side of the real value; rep 8 the most extreme in all three. Sim DPQs are sisters (0.66 vs founder frequencies) but only ~0.1 with own-sample frequencies → the centring effect.
+- Founders (step 0, commit 8f32d88): `simulateHoneyBeeGenomes(nCar = 30, nChr = 16, nSegSites = 3200, Ne = 3000)` → 30 unrelated base queens (by definition: vs their own frequencies pairs ≈ −1/29, F ≈ 0); 9 rounds of bee mating in a closed 30-queen population (100 drones per queen, 1 daughter queen per colony) → gen-10 queens F 0.09, queen pairs 0.18. DPQs = 4 daughters of gen-10 queen 2 mated to drones of gen-10 queen 1; the 8 experimental queens = gen-10 queens 3–10 (step 1 `basePop[3:10]`). No base exists for the real data, so founder-based values are sim-only.
+- **Part 2 now per generation (2026-12-10).** Step 0 saved genotypes only for generation 10 and the DPQs, but ran with `trackPed` + `trackRec` (pedigree of 27,379 bees in `SP`). `SP$ibdHaplo(iids)` + the founder haplotypes rebuild every queen exactly (checked in all 10 reps: rebuilt gen-10 queens and DPQs == saved genotypes, 0 mismatches). Queens per generation from the pedigree: gen 1 = founders; 2–9 = daughters of the previous generation's queens that produced drones (step 0 made 30–35 virgin queens per generation, the extras have no offspring); 10 = saved `basePop`. Outputs `Relatedness_by_generation.png/_summary.csv` (old `Relatedness_founders_vs_gen10.*` removed). Mean over reps, gen 1 → 5 → 10: queen pairs 2K −0.03 → 0.07 → 0.18 (all sites same); inbreeding 2K −0.02 → 0.07 → 0.18 vs all sites −0.02 → 0.03 → 0.09; DPQ–DPQ 0.70 (all 0.66), queen–DPQ 0.17.
+- **2K inbreeding is inflated by ascertainment:** rep 1 gen 10, true IBD (founder haplotypes) F 0.134 / queen pairs 0.223; VanRaden all sites 0.121 / 0.193; VanRaden 2K QC 0.195 / 0.178. The 2K QC set keeps only SNPs polymorphic in the study sample (0 of them monomorphic in the 30 gen-10 queens vs 23% of all sites; founder MAF 0.25 vs 0.20) → F overestimated, relationships fine. True IBD (`calcBeeGRMIbd`) is available as an exact alternative.
+- `Relatedness_by_generation.png` (12-10, user): real data added as a separate right-hand block, next to the simulated study bees computed the same way (Part 1: own-sample allele frequencies; real 1,658 SNPs, sim WithGE 2K). Left block (founder base) and right block (own-sample base) are not comparable with each other; stated in the caption.
+- **Why sim DPQs' own-sample inbreeding is −0.38 (12-10, rep 1 check):** every worker's paternal haplotype is a DPQ gamete → 49% of the study sample's haplotypes come from 4 sister DPQs, so p is pulled to their genotypes and they look "average" (diagonal < 1); the queens are pushed up by the same pull. Rep 1 DPQ / queen inbreeding with p from: all bees −0.45 / 0.15; workers only −0.46 / 0.16; queens + DPQs −0.32 / 0.00; queens only 0.07 / −0.10. Real DPCs are not pulled (4 unrelated, sire ~half of the workers).
+- **Right block now centred on the whole genotyped population (user, 12-10):** sim = all generation-10 bees (30 queens incl. the 22 not in the study with true genotypes, 4 DPQs, 240 workers; 274 bees), real = all 283 bees passing sample QC (`Slov_fM_QC_allInd`: the 253 + 30 workers of B0003710). Own `vanraden_p()` (Gmatrix cannot take external p; with missing data Gmatrix mean-imputes and counts imputed bees only in the frequency denominator, ≤ 0.02 off). Means sim / real: queens' F 0.13 / −0.06, DPQs/DPCs' F −0.37 / −0.07, queen–queen 0.05 / 0.00, DPQ–DPQ 0.11 / −0.01, queen–DPQ −0.20 / −0.09 (`Relatedness_study_bees_popBase_summary.csv`). Almost unchanged from the study-sample base: the 240 workers still carry the DPQ gametes (~45% of the 274 bees' haplotypes).
+
+## 30. Step 9 rerun with Colony pairwise timing (2026-12-10)
+- The SNP1–4 pairwise timing jobs (`2_Colony_simData_pairwise_timing_sbatch_loop.sh`, 12-09 14:52 → 15:00–15:03) finished in all 10 reps: 8 rows in each `Timing_pairwise.csv`, `.err` has only package messages. All 80 `Data/Colony_PLS/*_SNP1-4.PairwisePaternity` files are **byte-identical** to the reported `Data/Colony` ones.
+- Step 9 was rerun locally (6 s, 0.2 GB). `PedigreeReconstruction_results.csv/.png` are **byte-identical to 12-04**, because no input changed. Backup of the 12-04 files: scratchpad `step9_old_2026-12-04/`. The only warning is "Removed 4 rows" (accuracy NA where nothing was assigned: AlphaAssign 16 SNPs, Sequoia 50K).
+- New timing tables: `PedigreeReconstruction_timing_perRep.csv`, `_summary.csv`, `_real.csv`. Mean minutes per run, NoGE / WithGE:
+  - AlphaAssign: 0.06–0.12; NoGE 16 SNPs is 0.68.
+  - KING: < 0.01.
+  - Sequoia: 0.04–0.27 for 16 SNPs to 2K; 11.5 for 50K.
+  - Colony pairwise: 0.8–1.5 for 16 SNPs to 2K; 18.3 / 12.0 for 50K.
+  - Real data: AlphaAssign 0.07, KING 0.01, Sequoia 0.18; Colony 2,215 (the full-likelihood run; no pairwise-only real run yet).
+- **Why real Sequoia went from 0 sires (June, `Real_data/Outputs/Sequoia/SequoiaOld/`) to 57 (checked 2026-12-10).**
+  - The June run coded all 284 individuals Sex = 1 (female), including the 5 DPCs. The old script took the DPCs from `unique(pedigree_file$sire)`, but the sire column of `Real_Data_pedigree.csv` is all 0, so the DPCs ended up among the workers.
+  - Sequoia only assigns Sex 2 (male) or 3 (unknown) as sires, so no sire was possible.
+  - Fixed under item 15 (2026-11-20): DPCs coded Sex = 2, Module "par".
+  - With those settings, the pre-QC-change files gave 48 sires; the current files give 57. All agree with AlphaAssign.
+- **Real Colony in pairwise mode (2026-12-10).**
+  - Why it wasn't done before: the real FL run finished (37 h), and its `.PairwisePaternity`, written in the first minutes, is the reported result. A PLS-only run was only needed for sim SNP5 (FL never finished) and for timing.
+  - `2-2_Colony_realData.R` now takes a 3rd argument `FL` (default) or `PLS`. `PLS` writes `Data/Colony_PLS` and `Outputs/Colony/Timing_pairwise.csv`.
+  - Checks: the FL `.dat` is byte-identical to the old script's output and to the `.dat` of the 11-24 cluster run. The PLS `.dat` differs only in the analysis-method line.
+  - Local PLS run (scratchpad copy, real binary): 0.98 min, 0.23 GB.
+  - Comparison with the FL run's files:
+    - `PairwisePaternity` (the reported file; 140 workers with a sire), `PairwiseMaternity` and `PairCluster`: **byte-identical**.
+    - `PairwiseFullSibDyad` (FL 1,911 pairs vs PLS 2,418) and `PairwiseHalfSibDyad` (4,615 vs 4,083): differ. Neither is used by any script.
+    - In the sim rep-1 SNP4 check all four pairwise files were identical, so it is unclear why the real sib dyads differ.
+  - Machine speed: sim rep 1 NoGE SNP4 PLS took 0.7 min locally vs 1.35 min on the cluster, so the real time for the table should come from the cluster (`Scripts/sbatch/2_Colony_realData_pairwise_sbatch.sh`, 1 CPU).
+  - Step 9 now reads the real Colony time from `Timing_pairwise.csv`, falling back to the FL time with a warning; both cases were tested on copies.
