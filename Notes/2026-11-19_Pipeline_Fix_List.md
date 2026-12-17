@@ -7,6 +7,12 @@ Already fixed, not yet rerun: bug A (real data) and bug B (sections 6–7 of the
 
 ## ▶ STOPPED HERE (2026-11-20) — pick up next session
 
+**2026-12-15 later (log 37): MS back to the signed mean (user); opposing-rate table under `MS_plot.png`.** **To run:** sim step 6 (`bash 6_Checking_Gametic_MS_simData_sbatch_loop.sh`), real step 6 for main + RealMAF03, then `sbatch 8_Summarise_MS_simData_sbatch.sh`.
+
+**2026-12-15 (log 36): rerun check — nothing stale.** Real noPed steps 3–8 (Main + MAF03, 12-11) done without errors and equal to the 12-10 local test; sim Route 2 noPed steps 6–8, MS summary, Colony FL processing and step 9 (12-11, log 33–35) all newer than their scripts. Open: Route 2 random tie-break has no seed (MAF03 24 ties → not exactly reproducible); changes since commit d253969 not committed.
+
+**2026-12-10 afternoon (log 31–32): real data switched to phasing WITHOUT a pedigree (user).** Steps 3–4 changed, steps 5–8 unchanged; MS summary labels real rows noPed; new `Scripts/sbatch/Real_rerun_from_step3_sbatch.sh`; link `RealMAF03/Scripts`. Tested locally on copies (main + MAF03, steps 3–8 OK). **To do:** submit `bash Real_rerun_from_step3_sbatch.sh <projectDir> Main ms` and `... <projectDir>/RealMAF03 MAF03`. Open: sim Route 2 noPed not carried to steps 6–8 (real Route 2 now noPed); MAF03 opposing rates ~2–4× higher with noPed (log 32).
+
 **2026-12-10 (log 30):**
 - **Step 9 rerun.** The results figure and CSV are unchanged from 12-04. The timing tables are now saved: `PedigreeReconstruction_timing_*.csv`.
 - **Real Colony pairwise (PLS) mode added:** `2-2_Colony_realData.R` takes a 3rd argument `FL` (default, unchanged) or `PLS`.
@@ -14,7 +20,7 @@ Already fixed, not yet rerun: bug A (real data) and bug B (sections 6–7 of the
   - The FL `.dat` is byte-identical to the old script's and to the 11-24 run's.
   - Local PLS run: 1.0 min. `PairwisePaternity`, `PairwiseMaternity` and `PairCluster` are byte-identical to the FL run's (140/237 sires).
 - **Step 9** takes the real Colony time from `Timing_pairwise.csv`. If that file is missing, it warns and uses the FL time.
-- **To do:** `sbatch 2_Colony_realData_pairwise_sbatch.sh` on the cluster (1 CPU; the local machine is ~2× faster than the cluster), then rerun step 9.
+- **Done 12:06–12:14:** `2_Colony_realData_pairwise_sbatch.sh` ran on the cluster (2.2 min; `PairwisePaternity` identical to the FL run's), then step 9 was rerun.
 
 **2026-12-09 ~16:00 (user): `ScriptsApril26/` renamed to `Scripts/`; `OldData/` and `OldScripts/` deleted** (all 19 files were tracked and unmodified → recoverable with `git checkout -- OldData OldScripts`). All `ScriptsApril26` references replaced by `Scripts` in 975 files (scripts, wrappers, generated `sbatch_reps`, Notes); sbatch logs and `Scripts/0_CreateFounders_simData_uncommitted_2026-12-09.R` (archival copy) left as they were. All 53 R scripts parse, all 59 wrappers pass `bash -n`. **Temporary symlink `ScriptsApril26 -> Scripts`** in the project root keeps the running Colony SNP5 FL no-inbreeding jobs safe; remove it (`rm ScriptsApril26`, removes only the link) after they end (~12-12 19:30) and before committing. Nothing committed: git shows the old paths as deleted and `Scripts/` as untracked until `git add -A` (git then detects the renames).
 

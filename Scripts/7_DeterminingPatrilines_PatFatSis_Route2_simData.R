@@ -13,6 +13,10 @@ workingDir = args[2]
 trueData = as.logical(args[3])
 GEType_input = args[4]
 SNPArray_input = args[5]
+# Optional 6th argument: the pedigree Beagle phased with, matPed (default, main step 5) | noPed
+# (Pipeline/5_Haplotype_ParentAssignments_noPed.RData). Ignored for the true haplotypes.
+phasing = if (length(args) >= 6) args[6] else "matPed"
+if (!trueData && !phasing %in% c("matPed", "noPed")) stop("6th argument must be matPed or noPed, not '", phasing, "'")
 
 repDir = paste0(workingDir, "/SimRep", Rep, "/")
 setwd(repDir)
@@ -46,10 +50,11 @@ sister_thresholds <- c(1.0, 0.95, 0.90, 0.85, 0.75)
 father_test_thresholds <- c(1,0.95, 0.9)
 
 if (trueData == FALSE) {
-  name <- paste0("PatFatSis_", GEType, "_SNP", SNPArray, "_Route2")
-  Step5_name <- paste0("Route2_", GEType, "_SNP", SNPArray)
+  # matPed keeps the original output name; noPed gets the phasing as a suffix
+  name <- paste0("PatFatSis_", GEType, "_SNP", SNPArray, "_Route2", if (phasing != "matPed") paste0("_", phasing))
   data_type <- paste0(GEType, "_", SNPArray)
-  results_arg <- get(Step5_name)$phased_results_flipped
+  results_arg <- route2_step5_input(GEType, SNPArray, phasing)
+  print(paste0("Phasing pedigree: ", phasing))
 } else if (trueData == TRUE) {
   name <- "PatFatSis_SimTrue_Route2"
   Step5_name <- "Route2_SimTrue"

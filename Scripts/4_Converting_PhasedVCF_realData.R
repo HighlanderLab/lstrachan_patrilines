@@ -23,9 +23,9 @@ print("Processing real data")
 setwd(paste0(workingDir, "/Real_data"))
 setwd("Outputs/Beagle_phasing")
 
-#Phased with pedigree
+# Phased WITHOUT pedigree (since 2026-12-10, see step 3). One phasing for both routes.
 results_list <- list()
-for (pedPhase in c("recPedigree", "matPedigree")) {
+for (pedPhase in c("noPedigree")) {
   for (chr in 1:16){
     vcf_gz <- paste0("Slov_PHASED_", pedPhase, "_chr",chr,".vcf.gz")
     map <- paste0("Slov_PHASED_", pedPhase, "_chr",chr,".map")
@@ -49,8 +49,11 @@ Slov_prephased_haplotypes <- convert_VCF(vcf_file = vcf_file, map_file = map_fil
 real_data_pedigree = read.csv("Data/Real_Data_pedigree.csv", header = TRUE)
 write.table(real_data_pedigree, file = "Data/Real_Data_pedigree.txt", quote = FALSE, sep = " ", row.names = FALSE, col.names = FALSE)
 
-Slov_PhasedHaplotypes_matPed <- Haplotype_using_pedigree_realData(pedigree_name = "Data/Real_Data_pedigree.txt", haplo_name = "Slov_PhasedHaplotypes_matPedigree_AllChrs") #Slov_PhasedHaplotypes_NOPed
-Slov_PhasedHaplotypes_recPed <- Haplotype_using_pedigree_realData(pedigree_name = "Outputs/AlphaAssign/Alpha_pedigree_Real.txt", haplo_name = "Slov_PhasedHaplotypes_recPedigree_AllChrs") #Slov_PhasedHaplotypes_WithPed
+# Both objects now hold the NO-PEDIGREE haplotypes. The names are kept so steps 5-7 run unchanged:
+# "_matPed" = the individuals of the maternal pedigree (Route 2), "_recPed" = those of the reconstructed pedigree
+# (Route 1). The pedigree file only decides which individuals are taken; the haplotypes come from haplo_name.
+Slov_PhasedHaplotypes_matPed <- Haplotype_using_pedigree_realData(pedigree_name = "Data/Real_Data_pedigree.txt", haplo_name = "Slov_PhasedHaplotypes_noPedigree_AllChrs")
+Slov_PhasedHaplotypes_recPed <- Haplotype_using_pedigree_realData(pedigree_name = "Outputs/AlphaAssign/Alpha_pedigree_Real.txt", haplo_name = "Slov_PhasedHaplotypes_noPedigree_AllChrs")
 
 print("Saving data")
 save(list = c("Slov_PhasedHaplotypes_matPed", "Slov_PhasedHaplotypes_recPed"),

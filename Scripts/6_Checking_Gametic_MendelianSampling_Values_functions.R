@@ -28,7 +28,7 @@ Plotting_Gametic_R1 <- function(df, phased_type, plotting_styles) {
           geom_histogram(aes(y = after_stat(count)), bins = 50, alpha = 0.7, position = 'identity') +
           geom_histogram(aes(x = Dpc_Mendelian, y = after_stat(count), fill = "Paternal"), 
                          bins = 50, alpha = 0.7, position = 'identity') +
-          labs(title = paste(phase), x = "MAD from parent average", y = "Count") +
+          labs(title = paste(phase), x = "Mendelian sampling (mean deviation from parent average)", y = "Count") +
           theme_minimal() +
           theme(plot.title = element_text(size = 20),
                 axis.title = element_text(size = 16),
@@ -41,7 +41,7 @@ Plotting_Gametic_R1 <- function(df, phased_type, plotting_styles) {
           geom_vline(xintercept = m_mean, color = "blue", linetype = "dashed") +
           annotate("rect", xmin = m_mean - s_df, xmax = m_mean + s_df, ymin = -Inf, ymax = Inf, fill = "blue", alpha = 0.1) +
           geom_vline(xintercept = p_mean, color = "red", linetype = "dashed") +
-          labs(title = paste(phase), x = "MAD from parent average", y = "Density") +
+          labs(title = paste(phase), x = "Mendelian sampling (mean deviation from parent average)", y = "Density") +
           theme_minimal() +
           theme(plot.title = element_text(size = 20),
                 axis.title = element_text(size = 16),
@@ -106,7 +106,7 @@ Plotting_Gametic_R2 <- function(df, phased_type, plotting_styles) {
       if (style == "histogram") {
         p <- ggplot(curr_df, aes(x = Maternal_Mendelian, fill = "Maternal")) +
           geom_histogram(aes(y = after_stat(count)), bins = 50, alpha = 0.7, position = 'identity') +
-          labs(title = paste(phase), x = "MAD from parent average", y = "Count") +
+          labs(title = paste(phase), x = "Mendelian sampling (mean deviation from parent average)", y = "Count") +
           theme_minimal() +
           theme(plot.title = element_text(size = 20),
                 axis.title = element_text(size = 16),
@@ -116,7 +116,7 @@ Plotting_Gametic_R2 <- function(df, phased_type, plotting_styles) {
         p <- ggplot(curr_df, aes(x = Maternal_Mendelian, color = "Maternal")) +
           geom_density(aes(y = after_stat(scaled)), alpha = 0.7) +
           geom_vline(xintercept = m_mean, color = "blue", linetype = "dashed") +
-          labs(title = paste(phase), x = "MAD from parent average", y = "Density") +
+          labs(title = paste(phase), x = "Mendelian sampling (mean deviation from parent average)", y = "Density") +
           theme_minimal() +
           theme(plot.title = element_text(size = 20),
                 axis.title = element_text(size = 16),
@@ -158,10 +158,11 @@ Plotting_Gametic_R2 <- function(df, phased_type, plotting_styles) {
 
 # Per-worker summary of an assigned haplotype against one parent, with d = offspring allele - mean of
 # the parent's two alleles (0, +-0.5 or +-1 at each marker).
-#   MAD           = mean(|d|), mean absolute deviation from the parent average
-#                   (= 0.5 * share of parent-heterozygous markers + share of opposing markers, so its
-#                   baseline depends on the parent's heterozygosity and the marker set). The signed mean
-#                   used before is ~0 for a correct AND a swapped haplotype, so it is no longer used.
+#   MS            = mean(d), the signed Mendelian sampling deviation of the haplotype from the parent average
+#                   (back to the signed mean on 2026-12-15, user decision; from 2026-11-20 to 2026-12-15 this was
+#                   MAD = mean(|d|)). Note: the signed mean is ~0 for a correct AND for a swapped haplotype, so
+#                   assignment errors show up in the counts below, not in MS. MAD can be rebuilt exactly from the
+#                   counts: MAD = 0.5 * (1 - n_hom / n_markers) + n_opposing / n_markers.
 #   n_markers     = markers compared
 #   n_hom         = markers where the parent is homozygous (the only markers that can reveal an error)
 #   n_opposing    = of those, markers where the haplotype carries the other allele (|d| = 1): wrong
@@ -174,7 +175,7 @@ deviation_summary <- function(offspring_hap, parent_hap1, parent_hap2) {
   hom <- parent_hap1 == parent_hap2
   n_hom <- sum(hom)
   n_opposing <- sum(hom & h != parent_hap1)
-  c(MAD = mean(abs(d)), n_markers = length(d), n_hom = n_hom, n_opposing = n_opposing,
+  c(MS = mean(d), n_markers = length(d), n_hom = n_hom, n_opposing = n_opposing,
     opposing_rate = n_opposing / n_hom)
 }
 
@@ -230,13 +231,13 @@ calculate_gametic_relatedness_R1 <- function(sorted_offspring_haplotypes, all_ha
     mat <- deviation_summary(offspring_maternal, Maternal_Hap1, Maternal_Hap2)
     pat <- deviation_summary(offspring_paternal, Dpc_Hap1, Dpc_Hap2)
     
-    # Add the values to the results data frame (*_Mendelian = MAD)
+    # Add the values to the results data frame (*_Mendelian = signed MS)
     gametic_results <- rbind(gametic_results, data.frame(
       Offspring_ID = offspring_id,
       Mother_ID = mother_id,
       DPC_ID = dpc_id,
-      Maternal_Mendelian = mat[["MAD"]],
-      Dpc_Mendelian = pat[["MAD"]],
+      Maternal_Mendelian = mat[["MS"]],
+      Dpc_Mendelian = pat[["MS"]],
       Maternal_n_markers = mat[["n_markers"]],
       Maternal_n_hom = mat[["n_hom"]],
       Maternal_n_opposing = mat[["n_opposing"]],
@@ -290,11 +291,11 @@ calculate_gametic_relatedness_R2 <- function(sorted_offspring_haplotypes, all_ha
     # Deviation of the assigned maternal haplotype from the mother's average (see deviation_summary)
     mat <- deviation_summary(offspring_maternal, Maternal_Hap1, Maternal_Hap2)
     
-    # Add the values to the results data frame (Maternal_Mendelian = MAD)
+    # Add the values to the results data frame (Maternal_Mendelian = signed MS)
     gametic_results <- rbind(gametic_results, data.frame(
       Offspring_ID = offspring_id,
       Mother_ID = mother_id,
-      Maternal_Mendelian = mat[["MAD"]],
+      Maternal_Mendelian = mat[["MS"]],
       Maternal_n_markers = mat[["n_markers"]],
       Maternal_n_hom = mat[["n_hom"]],
       Maternal_n_opposing = mat[["n_opposing"]],
