@@ -9,3 +9,9 @@ SimRep*/
 # Cluster submission scripts and the old scripts-folder link are kept out of git
 Scripts/sbatch/
 ScriptsApril26
+
+# Genotype data prepared for the reviewers (not for GitHub)
+Data_for_reviewers/
+
+# Working notes and test scripts stay local
+Notes/
