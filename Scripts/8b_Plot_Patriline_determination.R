@@ -1,28 +1,31 @@
 #######################################################################################################################
-# Patriline determination figures: patrilines per queen, split full-sister pairs and merged half-sister pairs
-# vs the sister similarity threshold - one figure for the simulated data, one for the real data
+# Patriline determination figures: patrilines per queen, split super-sister pairs and merged full- and half-sister pairs
+# vs the sister similarity threshold - one figure for the simulated data, one for the real data; plus the worker-drone
+# (PatFatSis) figure for the simulated data (patrilines per colony, workers assigned to their true father)
 #######################################################################################################################
 # Added 2026-12-16 after the reviewer found the old patriline figure (Patriline_determination_PatSis.png, written by
 # 8_Summarise_patrilines_simData.R, which is unchanged) hard to read. Grouping by sister threshold only (PatSis).
 #
 # Usage: Rscript Scripts/8b_Plot_Patriline_determination.R <workingDir> [nRep=10]
-# Needs: SimRep<r>/Pipeline/7_PatSis_*.Rdata (sim step 7) and Real_data/Pipeline/7_DeterminingPatrilines.Rdata (real step 7).
-# Writes to <workingDir>: Patriline_determination_sim_WithGE.png, Patriline_determination_sim_NoGE.png,
-#                         Patriline_determination_real.png,
+# Needs: SimRep<r>/Pipeline/7_PatSis_*.Rdata (sim step 7), Real_data/Pipeline/7_DeterminingPatrilines.Rdata (real step 7)
+#        and <workingDir>/PatFatSis_summary.csv (8_Summarise_patrilines_simData.R; figure 3 only). Packages: dplyr, tidyr,
+#        ggplot2.
+# Writes to <workingDir>: Patriline_determination_sim_PatSis_WithGE.png, Patriline_determination_sim_PatSis_NoGE.png,
+#                         Patriline_determination_PatSis_Real.png, Patriline_determination_sim_PatFatSis.png,
 #                         Patriline_determination_sim_perRep.csv, Patriline_determination_summary.csv,
 #                         Patriline_determination_real_perQueen.csv
 #
-# Pairs of workers with the same mother (queen): full sisters (same father) or half-sisters (different fathers).
-#   split full-sister pairs (%)   = full-sister pairs NOT placed in the same group / all full-sister pairs   (0 = ideal)
-#   merged half-sister pairs (%)  = half-sister pairs placed in the same group / all half-sister pairs      (0 = ideal)
+# Pairs of workers with the same mother (queen): super sisters (same father) or full- and half-sisters (different fathers).
+#   split super-sister pairs (%)   = super-sister pairs NOT placed in the same group / all super-sister pairs   (0 = ideal)
+#   merged full- and half-sister pairs (%)  = full- and half-sister pairs placed in the same group / all full- and half-sister pairs      (0 = ideal)
 #   patrilines per queen          = estimated sister groups; true = fathers among the sampled workers
 # Simulated: phasing without a pedigree (noPed), with genotyping errors (WithGE; NoGE only in the CSVs), 2K and 50K arrays,
 #   plus the true haplotypes. Pair counts pooled over the 8 queens of a replicate, patrilines averaged over them; then
 #   mean +- SD over the replicates.
 # Real: no true fathers. Step 7 keeps only the counts per queen for the real data, so the groups are rebuilt here with the
 #   step-7 functions and inputs (checked against the stored counts). Patrilines per queen: each queen and the mean over the
-#   queens. Merged half-sister pairs: only pairs known to be half-sisters, i.e. assigned to different AlphaAssign sires
-#   (Route 1: all its workers have a sire; Route 2: pairs in which both workers have one). Half-sisters whose fathers came
+#   queens. Merged full- and half-sister pairs: only pairs known to be full- and half-sisters, i.e. assigned to different AlphaAssign sires
+#   (Route 1: all its workers have a sire; Route 2: pairs in which both workers have one). Full- and half-sisters whose fathers came
 #   from the same DPC cannot be identified, so this misses the merges of related patrilines (computed for the simulated data
 #   too, columns *_diffsire in the CSVs, to show the difference).
 #######################################################################################################################
@@ -175,9 +178,9 @@ x_scale <- scale_x_continuous("Sister similarity threshold", breaks = thresholds
 y_scale <- scale_y_continuous(NULL, breaks = function(l) if (max(l) > 50) seq(0, 100, 25) else seq(0, 30, 10))
 
 #################### Figure 1: simulated ####################
-meas_lab <- c(est_per_queen = "Patrilines per colony", split_full = "Split full-sister pairs (%)",
-              merged_half = "Merged half-sister pairs (%)")
-data_lab <- c(True = "True haplotypes", `2k` = "2K array", `50k` = "50K array")
+meas_lab <- c(est_per_queen = "Patrilines per colony", split_full = "Split super-sister pairs (%)",
+              merged_half = "Merged full- \nand half-sister pairs (%)")
+data_lab <- c(True = "Sim_True", `2k` = "2K array", `50k` = "50K array")
 # Plot data for one genotyping-error setting ("WithGE" or "NoGE") plus the true haplotypes (which have no errors)
 sim_plot_data <- function(ge) sim_summ %>% filter(GE %in% c(ge, "True")) %>%
   pivot_longer(paste0(names(meas_lab), "_mean"), names_to = "Measure", values_to = "Mean") %>%
@@ -213,16 +216,16 @@ p_sim_withGE <- ggplot(plot_dat, aes(threshold, Mean, colour = Data, shape = Dat
   scale_colour_manual(NULL, values = cols) + scale_shape_manual(NULL, values = shapes) +
   x_scale + y_scale +
   theme_bw(base_size=16)
-ggsave("Patriline_determination_sim_WithGE.png", p_sim_withGE, width = 9.5, height = 9, dpi = 200)
+ggsave("Patriline_determination_sim_PatSis_WithGE.png", p_sim_withGE, width = 9.5, height = 9, dpi = 200)
 
 # Same figure without genotyping errors (2026-12-16, user): p_sim with its main data replaced; all layers with their own
 # data (true number of patrilines, reference lines, y ranges), the scales and the theme stay the same. The true number of
 # patrilines is the same in both (same sampled workers).
-p_sim_noGE <- p_sim + sim_plot_data("NoGE")
-ggsave("Patriline_determination_sim_NoGE.png", p_sim_noGE, width = 9.5, height = 9, dpi = 200)
+p_sim_noGE <- p_sim_withGE + sim_plot_data("NoGE")
+ggsave("Patriline_determination_sim_PatSis_NoGE.png", p_sim_noGE, width = 9.5, height = 9, dpi = 200)
 
 #################### Figure 2: real ####################
-meas_lab_r <- c(est_per_queen = "Patrilines per colony", merged_half_diffsire = "Merged half-sister pairs (%)")
+meas_lab_r <- c(est_per_queen = "Patrilines per colony", merged_half_diffsire = "Merged full- \nand half-sister pairs (%)")
 real_mean <- real %>% pivot_longer(c(est_per_queen, merged_half_diffsire), names_to = "Measure", values_to = "Mean") %>%
   mutate(Measure = factor(meas_lab_r[Measure], levels = meas_lab_r), Route = factor(route_lab[Route], levels = route_lab))
 real_q <- real_queen %>% mutate(Measure = factor(meas_lab_r[["est_per_queen"]], levels = meas_lab_r),
@@ -241,15 +244,68 @@ p_real <- ggplot(real_mean, aes(threshold, Mean)) +
   facet_grid(rows = vars(Measure), cols = vars(Route), switch = "y", scales = "free_y") +
   x_scale + y_scale +
   base_theme
-ggsave("Patriline_determination_real.png", p_real, width = 9.5, height = 6.6, dpi = 200)
-cat("Written: Patriline_determination_sim_WithGE.png, Patriline_determination_sim_NoGE.png, Patriline_determination_real.png and the CSVs\n")
+ggsave("Patriline_determination_PatSis_Real.png", p_real, width = 9.5, height = 6.6, dpi = 200)
 
+#################### Figure 3: simulated, worker-drone determination (PatFatSis) ####################
+# Added 2026-12-17 (was Scripts/8c_Plot_Patriline_determination_PatFatSis.R). Simulated data only (the real data have no
+# true fathers). Reads PatFatSis_summary.csv (8_Summarise_patrilines_simData.R; one row per replicate x data set x route x
+# threshold pair). TRUE HAPLOTYPES ONLY (user, 2026-12-17): step 7 compares the workers' paternal haplotypes with the TRUE
+# simulated drone haplotypes (pullSnpHaplo(PopMerged), no genotyping errors, no imputation), and only with the drones that
+# fathered the colony's sampled workers. Drones are not genotyped in the sim (or real) data, so comparing phased worker
+# haplotypes (2K/50K) with error-free drones would not be a fair comparison; the phased data sets stay in the CSV only.
+#   patrilines per colony               = avg_n_patrilines (after the father step; workers without a father are grouped
+#                                         by the sister threshold)
+#   workers assigned to true father (%) = avg_correct_patrilines
+# Mean +- SD over the replicates. Rows: measure; columns: father threshold; line type: route. The true number of
+# patrilines is the one of figure 1 (same sampled workers), not derived from avg_correct_n_patrilines, which is a mean of
+# per-colony ratios.
+fd <- read.csv("PatFatSis_summary.csv") %>%
+  filter(Pedigree %in% c("noPed", "True")) %>%
+  mutate(GE = ifelse(data_type == "True", "True", sub("_.*", "", data_type)),
+         Array = ifelse(data_type == "True", "True", sub(".*_", "", data_type)))
+fd_summ <- fd %>% group_by(GE, Array, Route, father_thresholds, sister_thresholds) %>%
+  summarise(nRep = n(), across(c(avg_n_patrilines, avg_correct_patrilines),
+                               list(mean = ~mean(.x, na.rm = TRUE), sd = ~sd(.x, na.rm = TRUE))), .groups = "drop")
+if (any(fd_summ$nRep != nRep)) stop("PatFatSis_summary.csv: not ", nRep, " replicates for every data set and threshold pair")
 
+fd_meas_lab <- c(avg_n_patrilines = "Patrilines per colony", avg_correct_patrilines = "Workers assigned to\ntrue father (%)")
+fd_fath_lab <- function(x) paste("Father threshold", formatC(x, format = "f", digits = 2))
+fd_fath_lev <- fd_fath_lab(sort(unique(fd_summ$father_thresholds)))
 
-  labs(caption = paste(
-    "Real data, 8 queens, phased without a pedigree. Route 1: only workers with an assigned sire (about 15 per queen); Route 2: all",
-    "workers (about 30 per queen). Patrilines per queen: grey = each queen, blue = mean over the queens.",
-    "Merged half-sister pairs: only pairs known to be half-sisters, i.e. assigned to different sires (Route 2: pairs in which both",
-    "workers have a sire), placed in the same group. Half-sisters whose fathers came from the same drone-producing colony cannot be",
-    "identified; in the simulated data all merges at 0.85 were of this kind (CSV: merged_half vs merged_half_diffsire).",
-    sep = "\n")) +
+fd_plot_dat <- fd_summ %>% filter(GE == "True") %>%
+  pivot_longer(paste0(names(fd_meas_lab), "_mean"), names_to = "Measure", values_to = "Mean") %>%
+  mutate(Measure = sub("_mean$", "", Measure),
+         SD = ifelse(Measure == "avg_n_patrilines", avg_n_patrilines_sd, avg_correct_patrilines_sd),
+         ymin = pmax(Mean - SD, 0), ymax = ifelse(Measure == "avg_n_patrilines", Mean + SD, pmin(Mean + SD, 100)),
+         Measure = factor(fd_meas_lab[Measure], levels = fd_meas_lab),
+         Route = factor(route_lab[Route], levels = route_lab),
+         Father = factor(fd_fath_lab(father_thresholds), levels = fd_fath_lev))
+
+fd_true_band <- data.frame(Measure = factor(fd_meas_lab[["avg_n_patrilines"]], levels = fd_meas_lab),
+                           m = true_band$m[1], lo = true_band$lo[1], hi = true_band$hi[1], lab = true_band$lab[1])
+fd_ref100 <- data.frame(Measure = factor(fd_meas_lab[["avg_correct_patrilines"]], levels = fd_meas_lab), y = 100)
+fd_y_range <- data.frame(Measure = factor(fd_meas_lab[rep(names(fd_meas_lab), 2)], levels = fd_meas_lab),
+                         sister_thresholds = 0.85, Mean = c(30, 100, 0, 0))   # 0-30 patrilines (30 workers per colony), 0-100 %
+fd_pd <- position_dodge(width = 0.02)
+
+p_patfatsis <- ggplot(fd_plot_dat, aes(sister_thresholds, Mean, linetype = Route, group = Route)) +
+  geom_blank(data = fd_y_range, aes(sister_thresholds, Mean), inherit.aes = FALSE) +
+  geom_rect(data = fd_true_band, aes(xmin = -Inf, xmax = Inf, ymin = lo, ymax = hi), inherit.aes = FALSE, fill = "grey88") +
+  geom_hline(data = fd_true_band, aes(yintercept = m), colour = "grey45", linewidth = 0.6) +
+  geom_text(data = fd_true_band, aes(x = 0.755, y = hi, label = lab), inherit.aes = FALSE, hjust = 0, vjust = -0.4,
+            size = 3.5, colour = "grey30") +
+  geom_hline(data = fd_ref100, aes(yintercept = y), colour = "grey60", linetype = "dashed", linewidth = 0.4) +
+  geom_errorbar(aes(ymin = ymin, ymax = ymax), width = 0, linewidth = 0.5, linetype = "solid", colour = cols[[data_lab[["True"]]]],
+                position = fd_pd, na.rm = TRUE) +
+  geom_line(linewidth = 0.8, colour = cols[[data_lab[["True"]]]], position = fd_pd, na.rm = TRUE) +
+  geom_point(size = 2.6, shape = shapes[[data_lab[["True"]]]], colour = cols[[data_lab[["True"]]]], position = fd_pd, na.rm = TRUE) +
+  facet_grid(rows = vars(Measure), cols = vars(Father), switch = "y", scales = "free_y") +
+  scale_linetype_manual(NULL, values = c(Route_recPed = "solid", Route_matPed = "22")) +
+  x_scale + y_scale +
+  theme_bw(base_size = 16) +
+  theme(strip.placement = "outside", strip.background.y = element_blank(), panel.grid.minor = element_blank(),
+        legend.key.width = unit(2, "lines"), axis.text.x = element_text(size = 11))
+ggsave("Patriline_determination_sim_PatFatSis.png", p_patfatsis, width = 13, height = 6.8, dpi = 200)
+
+cat("Written: Patriline_determination_sim_PatSis_WithGE.png, Patriline_determination_sim_PatSis_NoGE.png,",
+    "Patriline_determination_PatSis_Real.png, Patriline_determination_sim_PatFatSis.png and the CSVs\n")
