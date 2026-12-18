@@ -1,7 +1,7 @@
 # Optimizing genotype phasing and patriline determination in honeybees through pedigree reconstruction
 
 R and shell scripts for the analyses in the manuscript. Honeybee populations are simulated with
-[SIMplyBee](https://cran.r-project.org/package=SIMplyBee) (tutorials at [simplybee.info](http://www.simplybee.info)), and the same pipeline is applied to the simulated data and to a real data set:
+[SIMplyBee](https://cran.r-project.org/package=SIMplyBee) and the same pipeline is applied to the simulated data and to a real data set:
 
 1. reconstruct the worker pedigree (sires) with four programs;
 2. phase and impute the genotypes with Beagle 4.0;
