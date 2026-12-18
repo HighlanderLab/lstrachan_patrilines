@@ -26,7 +26,6 @@ Scripts are in `Scripts/` and are numbered by pipeline step. Most steps have a `
 | 7 | `7_DeterminingPatrilines_*` | Patriline determination by clustering sisters (PatSis) or sisters and fathers (PatFatSis) |
 | 8, 9 | `8_Summarise_*`, `8a_*`, `8b_*`, `9_*`, `9b_*` | Summary tables and figures |
 
-`Scripts/sbatch/` holds the SLURM submission scripts used to run the steps on a cluster. `Real_pipeline_sbatch.sh` runs steps 1–8 for the real data as one chain of jobs.
 
 ## Running
 
