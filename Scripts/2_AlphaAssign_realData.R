@@ -160,13 +160,14 @@ save.image(file = paste0(workingDir, "/Real_data/Pipeline/2_AlphaAssign.Rdata"))
 
 
 # Compare with Colony and KING (exploratory; skipped if their outputs are not there yet)
-colony_file <- "Data/Colony/Real_data.PairwisePaternity"
+# Colony's full-likelihood paternity (reported since 2026-12-11; before: Real_data.PairwisePaternity)
+colony_file <- "Data/Colony/Real_data.Paternity"
 king_file <- "Outputs/KING/Real_KING_dpcs.csv"
 if (file.exists(colony_file) && file.exists(king_file)) {
 paternity <- read.csv(colony_file)
 nrow(paternity)
 alpha <- Sires_assigned |> select(id, candidate)
-colony <- paternity |> select(OffspringID, CandidateID)
+colony <- paternity |> filter(!grepl("^[*#]", InferredDad1)) |> select(OffspringID, CandidateID = InferredDad1)  # sampled fathers only
 colony_alpha <- merge(alpha, colony, by.x = "id", by.y = "OffspringID", suffixes = c("_alpha", "_colony"))
 table(colony_alpha$candidate == colony_alpha$CandidateID)
 king <- read.csv(king_file)

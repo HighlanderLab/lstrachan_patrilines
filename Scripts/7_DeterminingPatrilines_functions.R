@@ -659,3 +659,28 @@ route1_step5_input <- function(GEType, SNPArray, phasing = "recPed") {
   if (is.null(results)) stop(r1_name, " has no results_flipped")
   list(results = results, recon_pedigree = recon_pedigree)
 }
+
+# Route 2 step-5 input for one simulated condition on the given phasing pedigree (added 2026-12-11).
+#   matPed: Route2_<GE>_SNP<arr> of the main step 5 (Pipeline/5_Haplotype_ParentAssignments.RData, already loaded)
+#   noPed:  Route2_<GE>_SNP<arr>_noPed from Pipeline/5_Haplotype_ParentAssignments_noPed.RData, loaded into its own
+#           environment so nothing in the main step-5 workspace is replaced.
+# Route 2 uses only the maternal pedigree (Data/worker_pedigree.csv, read by the caller), so there is no pedigree
+# to cross-check. Returns the phased_results_flipped matrix.
+route2_step5_input <- function(GEType, SNPArray, phasing = "matPed") {
+  r2_name <- paste0("Route2_", GEType, "_SNP", SNPArray)
+  if (phasing == "matPed") {
+    results <- get(r2_name, envir = globalenv())$phased_results_flipped
+  } else if (phasing == "noPed") {
+    f <- "Pipeline/5_Haplotype_ParentAssignments_noPed.RData"
+    if (!file.exists(f)) stop("Missing ", f, " - run 5_Haplotype_ParentAssignments_noPed_simData.R first")
+    env_ph <- new.env()
+    load(f, envir = env_ph)
+    r2_name <- paste0(r2_name, "_noPed")
+    if (!exists(r2_name, envir = env_ph, inherits = FALSE)) stop(f, " lacks ", r2_name)
+    results <- get(r2_name, envir = env_ph)$phased_results_flipped
+  } else {
+    stop("Route 2 phasing must be matPed or noPed, not '", phasing, "'")
+  }
+  if (is.null(results)) stop(r2_name, " has no phased_results_flipped")
+  results
+}

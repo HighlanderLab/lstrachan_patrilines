@@ -120,34 +120,34 @@ for (rep in 1:nRep) {
 nrow(colony_summary)
 colony_summary <- colony_summary |> rename(Test = Method) |> rename(SNP_group = SNP)
 
-colony_summary$Percentage_assigned <- colony_summary$nAssigned_Sires / colony_summary$nOffspring * 100
-colony_summary$Percentage_correct <- colony_summary$nCorrect_Sires / colony_summary$nAssigned_Sires * 100
+# Two Colony results (2026-12-11): "Colony final" = the full-likelihood configuration (.Paternity, reported) and
+# "Colony pairwise" = Colony's pairwise parentage step (.PairwisePaternity; identical in FL and PLS runs, so at 50K,
+# where FL did not finish, it comes from the PLS run). Plotted with the same colour, pairwise more transparent.
+if (!all(c("nAssigned_Sires_pairwise", "nCorrect_Sires_pairwise") %in% names(colony_summary))) {
+  stop("Colony_summary.csv has no pairwise columns - rerun 2-2_Colony_process_output.R")
+}
+colony_summary <- bind_rows(
+  colony_summary |> mutate(Software = "Colony final", nA = nAssigned_Sires, nC = nCorrect_Sires),
+  colony_summary |> mutate(Software = "Colony pairwise", nA = nAssigned_Sires_pairwise, nC = nCorrect_Sires_pairwise)) |>
+  filter(!is.na(nA))
+colony_summary$Percentage_assigned <- colony_summary$nA / colony_summary$nOffspring * 100
+colony_summary$Percentage_correct <- colony_summary$nC / colony_summary$nA * 100
 
-colony_summaryA <- 
+colony_summaryA <-
 colony_summary %>% filter(DataType == "Sim") %>% group_by(DataType, Test, SNP_group, Software) %>%
   summarise(Percentage_assigned_mean = mean(Percentage_assigned, na.rm=T),
             Percentage_assigned_sd = sd(Percentage_assigned, na.rm=T),
             Percentage_correct_mean = mean(Percentage_correct, na.rm=T),
             Percentage_correct_sd = sd(Percentage_correct, na.rm=T))
 
-#sequoia_real <- read.table("Real_data/Outputs/Sequoia/Sequoia_summary.txt", header=T)
+colony_real <- read.csv(paste0(workingDir, "/Real_data/Outputs/Colony/Colony_summary.csv"), header=T)
+if (!"nAssigned_Sires_pairwise" %in% names(colony_real)) stop("Real Colony_summary.csv has no pairwise column - rerun 2-2_Colony_process_output.R")
 
 colony_results <- rbind(colony_summaryA,
-data.frame(DataType = "Real", Test = "Real", SNP_group = NA, Software = "Colony", 
-                                                     Percentage_assigned_mean = NA, 
-                                                     Percentage_assigned_sd = NA, 
-                                                     Percentage_correct_mean = NA, 
-                                                     Percentage_correct_sd = NA))
-colony_results |> filter(DataType == "Sim" & is.na(SNP_group))
-
-
-
-colony_real <- read.csv(paste0(workingDir, "/Real_data/Outputs/Colony/Colony_summary.csv"), header=T)
-
-colony_results <- rbind(colony_summaryA, data.frame(DataType = "Real", Test = "Real", SNP_group = NA, Software = "Colony", 
-                                                     Percentage_assigned_mean = colony_real$nAssigned_Sires / colony_real$nOffspring * 100, 
-                                                     Percentage_assigned_sd = NA, 
-                                                     Percentage_correct_mean = NA, Percentage_correct_sd = NA))
+  data.frame(DataType = "Real", Test = "Real", SNP_group = NA, Software = c("Colony final", "Colony pairwise"),
+             Percentage_assigned_mean = c(colony_real$nAssigned_Sires, colony_real$nAssigned_Sires_pairwise) / colony_real$nOffspring * 100,
+             Percentage_assigned_sd = NA,
+             Percentage_correct_mean = NA, Percentage_correct_sd = NA))
 
 
 
@@ -183,31 +183,31 @@ resultsLong <- resultsLong |> mutate(TestPlot = recode(Test, "NoGE" = "Sim_NoGE"
 resultsLong <- resultsLong |> mutate(Measure = recode(Measure, "Assigned" = "Assignment rate", "Correct" = "Assignment accuracy"))
 resultsLong$Measure <- factor(resultsLong$Measure, levels = c("Assignment rate", "Assignment accuracy"))
 
-palette <- c(
-  "#4E79A7",  # muted blue
-  "#F28E2B",  # muted orange
-  "#59A14F",  # muted green
-  "#B07AA1",  # muted purple
-  "#E15759"   # muted red
-)
+# Colours by software; both Colony results in Colony's orange, the pairwise step more transparent (one legend)
+palette <- c("AlphaAssign" = "#4E79A7", "Colony final" = "#F28E2B", "Colony pairwise" = "#F28E2B",
+             "KING" = "#59A14F", "Sequoia" = "#B07AA1")
+alphas <- c("AlphaAssign" = 1, "Colony final" = 1, "Colony pairwise" = 0.4, "KING" = 1, "Sequoia" = 1)
+resultsLong$Software <- factor(resultsLong$Software, levels = names(palette))
 table(resultsLong$Test)
 pd <- position_dodge(width = 0.9)
 
 resultsLong$SNP_array <- factor(resultsLong$SNP_array, levels = c("16", "160", "800", "2K", "50K"))
 p1 <- resultsLong %>% 
   filter(DataType == "Sim") %>% 
-  ggplot(aes(x = SNP_array, y = Percentage_mean, fill = Software)) + 
-  geom_col(position = pd) + 
+  ggplot(aes(x = SNP_array, y = Percentage_mean, fill = Software)) +
+  geom_col(aes(alpha = Software), position = pd) +
   geom_errorbar(
     aes(
-      ymin = Percentage_mean - Percentage_sd,
-      ymax = Percentage_mean + Percentage_sd
+      # mean +/- SD, clipped to the 0-100% range (e.g. Colony pairwise at 16 SNPs
+      # WithGE: 9 of 10 reps assigned nobody, 1 rep 45% -> mean 4.5, SD 14)
+      ymin = pmax(Percentage_mean - Percentage_sd, 0),
+      ymax = pmin(Percentage_mean + Percentage_sd, 100)
     ),
     position = pd,
     width = 0.2
   ) +
-  facet_grid(rows = vars(Measure), cols = vars(TestPlot)) + 
-  scale_fill_manual(values = palette) + 
+  facet_grid(rows = vars(Measure), cols = vars(TestPlot)) +
+  scale_fill_manual(values = palette, drop = FALSE) + scale_alpha_manual(values = alphas, drop = FALSE) +
   theme_bw(base_size = 18) + 
   geom_hline(yintercept = 100,
              linetype = "dashed",
@@ -218,9 +218,9 @@ p1 <- resultsLong %>%
 
 p2 <- resultsLong %>% 
   filter(DataType == "Real", Measure == "Assignment rate") %>%
-  ggplot(aes(x = Software, y = Percentage_mean, fill = Software)) + 
-  geom_col(position = "dodge") + 
-  scale_fill_manual(values = palette) + 
+  ggplot(aes(x = Software, y = Percentage_mean, fill = Software)) +
+  geom_col(aes(alpha = Software), position = "dodge") +
+  scale_fill_manual(values = palette, drop = FALSE) + scale_alpha_manual(values = alphas, drop = FALSE) +
   theme_bw(base_size = 18) + 
   facet_grid(rows = vars(Measure), cols = vars(Test)) +
   geom_hline(yintercept = 100, linetype = "dashed", colour = "#464a4a") +
@@ -233,18 +233,20 @@ bottom_row <- (plot_spacer() | p2 | plot_spacer()) +
   plot_layout(widths = c(0.15, 0.7, 0.15))
 
 
-png(paste0(workingDir, "/PedigreeReconstruction_results.png"), width = 1200, height = 800)
+png(paste0(workingDir, "/PedigreeReconstruction_results.png"), width = 1300, height = 850)
 (p1 / bottom_row) +
-  plot_layout(heights = c(3, 1), guides = "collect") &
+  plot_layout(heights = c(3, 1), guides = "collect") +
+  plot_annotation(caption = paste("Colony final: full-likelihood configuration (no result at 50K: the runs did not finish);",
+                                  "Colony pairwise: Colony's pairwise parentage step (identical in full-likelihood and pairwise-likelihood runs).")) &
   theme(legend.position = "top")
 dev.off()
 #################################################
 #Timing
 ##################################################
 
-# Colony results are its pairwise-likelihood paternity, so Colony's times are those of pairwise-likelihood runs:
-# SNP1-4 from Timing_pairwise.csv (2-2_Colony_simData_pairwise.R into Data/Colony_PLS, 2026-12-09), SNP5 from
-# Timing5.csv. Timing.csv of Colony holds the SNP1-4 full-likelihood runs (hours) and is not used.
+# Colony results are its full-likelihood (FL) paternity since 2026-12-11, so Colony's times are those of the FL runs:
+# SNP1-4 from Timing.csv. SNP5 has no FL time (the FL runs did not finish; Timing5.csv holds the pairwise-likelihood
+# runs) and is left out. Timing_pairwise.csv (PLS runs, 2026-12-09) is not used.
 nRep = 10
 timing <- data.frame()
 for (rep in 1:nRep) {
@@ -252,11 +254,9 @@ for (rep in 1:nRep) {
   for (software in c("AlphaAssign", "KING", "Sequoia", "Colony")) {
     print(paste0(software, " ", rep))
     if (software == "Colony") {
-      f_pw <- paste0(workingDir, "/SimRep", rep, "/Outputs/Colony/Timing_pairwise.csv")
-      if (!file.exists(f_pw)) stop("Missing ", f_pw, " - run 2_Colony_simData_pairwise_timing_sbatch_loop.sh first")
-      tmp <- rbind(read.csv(f_pw), read.csv(paste0(workingDir, "/SimRep", rep, "/Outputs/Colony/Timing5.csv")))
-      if (nrow(tmp) != 10 || anyDuplicated(tmp[, c("Method", "SNP_group")])) {
-        stop("SimRep", rep, ": expected one Colony time per NoGE/WithGE x SNP1-5, found ", nrow(tmp), " rows")
+      tmp <- read.csv(paste0(workingDir, "/SimRep", rep, "/Outputs/Colony/Timing.csv"))
+      if (nrow(tmp) != 8 || anyDuplicated(tmp[, c("Method", "SNP_group")]) || !all(tmp$SNP_group %in% 1:4)) {
+        stop("SimRep", rep, ": expected one Colony FL time per NoGE/WithGE x SNP1-4 in Timing.csv, found ", nrow(tmp), " rows")
       }
     } else {
       tmp <- read.csv(paste0(workingDir, "/SimRep", rep, "/Outputs/", software, "/Timing.csv"))
@@ -294,16 +294,8 @@ colony_mode_real <- NA
 for (software in c("AlphaAssign", "KING", "Sequoia", "Colony")) {
   print(paste0(software))
   f <- paste0(workingDir, "/Real_data/Outputs/", software, "/Timing.csv")
-  if (software == "Colony") {
-    f_pw <- paste0(workingDir, "/Real_data/Outputs/Colony/Timing_pairwise.csv")
-    if (file.exists(f_pw)) {
-      f <- f_pw
-      colony_mode_real <- "pairwise likelihood"
-    } else {
-      warning("No ", f_pw, ": real Colony time is the full-likelihood run (submit 2_Colony_realData_pairwise_sbatch.sh)")
-      colony_mode_real <- "full likelihood (results are pairwise)"
-    }
-  }
+  # Colony: Timing.csv = the full-likelihood run, whose paternity is reported (Timing_pairwise.csv, PLS run, not used)
+  if (software == "Colony") colony_mode_real <- "full likelihood"
   if (file.exists(f)) {
     tmp <- read.csv(f)
     print(head(tmp))
@@ -313,7 +305,7 @@ for (software in c("AlphaAssign", "KING", "Sequoia", "Colony")) {
 timingReal
 timingReal$Colony_mode <- ifelse(timingReal$Software == "Colony", colony_mode_real, NA)
 
-# Times in minutes (Colony: pairwise-likelihood runs, see above)
+# Times in minutes (Colony: full-likelihood runs, SNP1-4 and real; see above)
 write.csv(timing, paste0(workingDir, "/PedigreeReconstruction_timing_perRep.csv"), row.names = FALSE)
 write.csv(timingA, paste0(workingDir, "/PedigreeReconstruction_timing_summary.csv"), row.names = FALSE)
 write.csv(timingReal, paste0(workingDir, "/PedigreeReconstruction_timing_real.csv"), row.names = FALSE)

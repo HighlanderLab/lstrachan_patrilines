@@ -124,19 +124,21 @@ nRep_expected = nRep
 PatFatSis_summary = data.frame()
 PatSis_summary = data.frame()
 
-# The 36 step-7 results summarised for every replicate. Pedigree = the pedigree Beagle phased with:
+# The 44 step-7 results summarised for every replicate. Pedigree = the pedigree Beagle phased with:
 # Route 1 on recPed (main step 5), matPed and noPed (extra step-5 files; step-7 names get a _<phasing> suffix),
-# Route 2 on matPed, and SimTrue (true haplotypes) for both routes.
+# Route 2 on matPed (main step 5) and noPed (since 2026-12-11; names get _noPed), and SimTrue (true haplotypes)
+# for both routes. Each route's main phasing keeps the original step-7 name.
 sim_data <- c("NoGE_SNP2k", "NoGE_SNP50k", "WithGE_SNP2k", "WithGE_SNP50k")
 step7_runs <- rbind(
   expand.grid(PatType = c("PatFatSis", "PatSis"), Data = sim_data, Route = "Route1",
               Pedigree = c("recPed", "matPed", "noPed"), stringsAsFactors = FALSE),
   expand.grid(PatType = c("PatFatSis", "PatSis"), Data = sim_data, Route = "Route2",
-              Pedigree = "matPed", stringsAsFactors = FALSE),
+              Pedigree = c("matPed", "noPed"), stringsAsFactors = FALSE),
   expand.grid(PatType = c("PatFatSis", "PatSis"), Data = "SimTrue", Route = c("Route1", "Route2"),
               Pedigree = "True", stringsAsFactors = FALSE))
+main_phasing <- c(Route1 = "recPed", Route2 = "matPed")
 step7_runs$name <- with(step7_runs, paste0(PatType, "_", Data, "_", Route,
-                                           ifelse(Route == "Route1" & Pedigree %in% c("matPed", "noPed"), paste0("_", Pedigree), "")))
+                                           ifelse(Pedigree != "True" & Pedigree != main_phasing[Route], paste0("_", Pedigree), "")))
 expected_step7 <- step7_runs$name
 
 for (Rep in 1:nRep) {
@@ -245,10 +247,10 @@ PatFatSis_summaryA$SNPArray = sapply(strsplit(PatFatSis_summaryA$data_type, "_")
 PatSis_summaryA <- PatSis_summaryA %>% mutate(haplo_assignment_type = recode(haplo_assignment_type, "Used mat pedigree" = "matPed", "Used recon pedigree" = "recPed"))
 PatFatSis_summaryA <- PatFatSis_summaryA %>% mutate(haplo_assignment_type = recode(haplo_assignment_type, "Used mat pedigree" = "matPed", "Used recon pedigree" = "recPed"))
 # Plot column groups: route + phasing pedigree. SimTrue goes with each route's original phasing (as before:
-# Route 1 = recPed, Route 2 = matPed); Route 1 on matPed / noPed has no SimTrue column.
+# Route 1 = recPed, Route 2 = matPed); Route 1 on matPed / noPed and Route 2 on noPed have no SimTrue column.
 route_ped_label <- function(Route, Pedigree) {
   ped <- ifelse(Pedigree == "True", ifelse(Route == "Route1", "recPed", "matPed"), Pedigree)
-  factor(paste0(sub("Route", "R", Route), " ", ped), levels = c("R1 recPed", "R1 matPed", "R1 noPed", "R2 matPed"))
+  factor(paste0(sub("Route", "R", Route), " ", ped), levels = c("R1 recPed", "R1 matPed", "R1 noPed", "R2 matPed", "R2 noPed"))
 }
 
 
@@ -331,7 +333,7 @@ scales = "free", space = "free_x") +
   theme(legend.position = "bottom")
 
 setwd(workingDir)
-png("Patriline_determination_PatSis.png", width = 2800, height = 800)
+png("Patriline_determination_PatSis.png", width = 3300, height = 800)
 patsis_plot
 dev.off()
 
@@ -413,6 +415,6 @@ scales = "free", space = "free_x") +
 
 
 setwd(workingDir)
-png("Patriline_determination_PatFatSis.png", width = 2800, height = 800)
+png("Patriline_determination_PatFatSis.png", width = 3300, height = 800)
 patfatsis_plot
 dev.off()

@@ -203,13 +203,39 @@ Route2_Gametic_WithGE_phased_50k$Phasing <- "Phased_WithGE_50k"
 Route2_Mendelian_sim_df <- rbind(Route2_Gametic_TRUE, Route2_Gametic_NoGE_phased_2k, Route2_Gametic_WithGE_phased_2k, Route2_Gametic_NoGE_phased_50k, Route2_Gametic_WithGE_phased_50k)
 Route2_Mendelian_sim_df$Pedigree <- ifelse(Route2_Mendelian_sim_df$Phasing == "True", "True", "matPed")
 
+# Route 2 on the noPed phasing (added 2026-12-11, as for Route 1 above): Route2_<GE>_SNP<arr>_noPed and the noPed
+# per-ID haplotypes from the noPed step 5 (5_Haplotype_ParentAssignments_noPed_simData.R), loaded into their own
+# environment so nothing in the main step-5 workspace is replaced. Rows get Pedigree = "noPed".
+f_noPed <- "Pipeline/5_Haplotype_ParentAssignments_noPed.RData"
+if (!file.exists(f_noPed)) stop("Missing ", f_noPed, " - run its step-5 script first")
+env_np <- new.env()
+load(f_noPed, envir = env_np)
+for (arr in c("2k", "50k")) for (GE in c("NoGE", "WithGE")) {
+  print(paste("Route 2 noPed", GE, arr))
+  r2_name <- paste0("Route2_", GE, "_SNP", arr, "_noPed")
+  hap_name <- paste0(GE, "_SNP", arr, "_PhasedHaplotypes_noPed")
+  missing_obj <- setdiff(c(r2_name, hap_name), ls(env_np))
+  if (length(missing_obj) > 0) stop(f_noPed, " lacks: ", paste(missing_obj, collapse = ", "))
+  res <- calculate_gametic_relatedness_R2(sorted_offspring_haplotypes = get(r2_name, envir = env_np)$phased_results_flipped,
+                                          all_haplotypes = get(hap_name, envir = env_np), pedigree = Worker_pedigree)
+  res$Phasing <- paste0("Phased_", GE, "_", arr)
+  res$Pedigree <- "noPed"
+  Route2_Mendelian_sim_df <- rbind(Route2_Mendelian_sim_df, res)
+}
+rm(env_np)
+print(table(Route2_Mendelian_sim_df$Pedigree, Route2_Mendelian_sim_df$Phasing))
+
 print("Saving Route 2 Mendelian sampling values for simulated data")
 save(Route2_Mendelian_sim_df, file = "Outputs/MendelianSampling/Route2_Mend_Sim.Rdata")
 
 print("Plotting for route 2")
-#•• Plotting ••
-Plotting_Gametic_R2(df = Route2_Mendelian_sim_df, phased_type = c("True", "Phased_NoGE_2k", "Phased_WithGE_2k", "Phased_NoGE_50k", "Phased_WithGE_50k"), plotting_styles = c("density"))
-Route2_plot <- Plotting_Gametic_R2(df = rbind(Route2_Mendelian_sim_df), phased_type = c("True","Phased_NoGE_2k", "Phased_WithGE_2k", "Phased_NoGE_50k", "Phased_WithGE_50k"), plotting_styles = c("density"))
+#•• Plotting •• (main plot: matPed phasing as before; the noPed rows get their own plot)
+Route2_main_df <- Route2_Mendelian_sim_df[Route2_Mendelian_sim_df$Pedigree %in% c("True", "matPed"), ]
+Plotting_Gametic_R2(df = Route2_main_df, phased_type = c("True", "Phased_NoGE_2k", "Phased_WithGE_2k", "Phased_NoGE_50k", "Phased_WithGE_50k"), plotting_styles = c("density"))
+Route2_plot <- Plotting_Gametic_R2(df = Route2_main_df, phased_type = c("True","Phased_NoGE_2k", "Phased_WithGE_2k", "Phased_NoGE_50k", "Phased_WithGE_50k"), plotting_styles = c("density"))
+Route2_noPed_plot <- Plotting_Gametic_R2(df = Route2_Mendelian_sim_df[Route2_Mendelian_sim_df$Pedigree == "noPed", ],
+                                         phased_type = phased_types, plotting_styles = "density")
+ggsave(plot = Route2_noPed_plot, filename = "Outputs/MendelianSampling/Route2_noPed.png", width = 20, height = 10)
 
 
 save.image(file = "Pipeline/6_Checking_Gametic_MendelianSampling.Rdata")

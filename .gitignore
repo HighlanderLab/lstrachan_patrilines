@@ -5,3 +5,7 @@
 Outputs/
 Data/
 SimRep*/
+
+# Cluster submission scripts and the old scripts-folder link are kept out of git
+Scripts/sbatch/
+ScriptsApril26

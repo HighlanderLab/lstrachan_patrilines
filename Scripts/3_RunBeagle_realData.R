@@ -63,38 +63,33 @@ write_beagle_ped(pedigree_file = "Outputs/AlphaAssign/Alpha_pedigree_Real.txt",
                  out_file      = "Outputs/AlphaAssign/Alpha_pedigree_Real_Beagle.txt",
                  drop_missing  = TRUE)
 
-# Genetic map (map=): without it Beagle assumes 1 cM/Mb. Chromosome-wide honeybee rates (cM/Mb,
-# honeybee_rates_cM_per_Mb in 3_RunBeagle_functions.R) applied to the Amel_4.5 positions of the VCF markers.
+# Genetic map (map=): chromosome-wide honeybee rates (cM/Mb, honeybee_rates_cM_per_Mb in 3_RunBeagle_functions.R)
+# applied to the Amel_4.5 positions of the VCF markers. Note: Beagle 4.0 r1399 reads map= but does not use it
+# (MainHelper ignores the genetic map; map= is not in its help text or manual), so it does not change the phasing.
 realMap <- "Data/Slov_GeneticMap_Beagle.map"
 write_beagle_map(realVCF, realMap, rate_cM_per_Mb = honeybee_rates_cM_per_Mb)
 
-#PHASING With Mat PEDIGREE
+# PHASING WITHOUT PEDIGREE (since 2026-12-10)
+# The real data is phased (and imputed) without ped=. In the simulation, Beagle 4.0's pedigree mode lowered imputation
+# accuracy in every scenario and, at a density like the real chip (2K), gave no better (maternal) or clearly worse
+# (reconstructed pedigree) phasing; see Notes/2026-11-17_Imputation_Phasing_Accuracy.md, section 31.
+# The pedigree is still used in step 5 to assign the haplotypes to the parents (Route 1: dam + reconstructed sire,
+# Route 2: dam only); both routes now start from this one phasing.
+# The Beagle ped files above are still written but no longer used here. The old pedigree phasings
+# (Slov_PHASED_matPedigree_* / Slov_PHASED_recPedigree_*) are left in Outputs/Beagle_phasing and not read any more.
 for (i in 1:16) {
-  print(paste("Phasing with maternal pedigree, chr", i))
-
+  print(paste("Phasing without pedigree, chr", i))
   beagle_cmd <- paste0(
-    "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=", realVCF, " map=", realMap, " ped=Data/Real_Data_pedigree_Beagle.txt out=Outputs/Beagle_phasing/Slov_PHASED_matPedigree_chr",
+    "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=", realVCF, " map=", realMap, " out=Outputs/Beagle_phasing/Slov_PHASED_noPedigree_chr",
     i, " phase-its=20 impute-its=20 burnin-its=20 chrom=", i
   )
-  #window=200 overlap=50
-  system(beagle_cmd)
-}
-
-#PHASING WITH full reconstructed PEDIGREE
-for (i in 1:16) {
-  print(paste("Phasing with reconstructed pedigree, chr", i))
-  beagle_cmd <- paste0(
-    "java -jar ", pathToBeagle, "/beagle.4.0.jar gt=", realVCF, " map=", realMap, " ped=Outputs/AlphaAssign/Alpha_pedigree_Real_Beagle.txt out=Outputs/Beagle_phasing/Slov_PHASED_recPedigree_chr",
-    i, " phase-its=20 impute-its=20 burnin-its=20 chrom=", i
-  )
-  #window=200 overlap=50 
   system(beagle_cmd)
 }
 
 
-# Use PLINK to convert phased VCFs to .map files
+# Use PLINK to convert phased VCFs to .map files (only the no-pedigree phasing)
 setwd("Outputs/Beagle_phasing")
-vcf_files <- list.files(pattern = "Slov_PHASED.*\\.vcf\\.gz$")
+vcf_files <- list.files(pattern = "^Slov_PHASED_noPedigree_chr[0-9]+\\.vcf\\.gz$")
 for (f in vcf_files) {
  base <- sub("\\.vcf\\.gz$", "", f)
  # Beagle and PLINK write <base>.log: keep Beagle's log before PLINK overwrites it
